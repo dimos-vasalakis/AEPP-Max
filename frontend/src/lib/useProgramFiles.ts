@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import posthog from "posthog-js";
 import { ApiError } from "@/lib/api/client";
 import { createProgram, type Program, programError, updateProgram } from "@/lib/api/programs";
 import type { Language } from "@/lib/glossa/types";
@@ -95,6 +96,7 @@ export function useProgramFiles(
         patch(lang, id, { status: "saving" });
         try {
           await updateProgram(id, { code });
+          posthog.capture("program_saved", { action: "updated", language: lang });
           stored.current.set(id, code);
           patch(lang, id, { saved: code, status: "saved", error: undefined });
           return null;
@@ -178,6 +180,7 @@ export function useProgramFiles(
           return "Ο λογαριασμός άλλαξε όσο αποθηκευόταν το πρόγραμμα. Δοκίμασε ξανά.";
         }
         setOwned((current) => linkCreated(current, epoch, lang, program, sent));
+        posthog.capture("program_saved", { action: "created", language: lang });
         return null;
       } catch (err) {
         return programError(err);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import posthog from "posthog-js";
 import { AgentPanel } from "@/components/agent/AgentPanel";
 import { AlgorithmsMenu } from "@/components/AlgorithmsMenu";
 import { ConfirmDialog } from "@/components/Confirm";
@@ -147,6 +148,10 @@ export function Ide() {
    * else its own limits end the run); its output so far stays on screen.
    */
   function stop() {
+    posthog.capture("program_run_stopped", {
+      language: languageRef.current,
+      mode: run.kind === "done" ? (run.pace ?? "standard") : "standard",
+    });
     runSeq.current++;
     request.current?.abort();
     setRun((last) =>
@@ -226,6 +231,13 @@ export function Ide() {
         code,
         traced,
         pace,
+      });
+      posthog.capture("program_run_completed", {
+        language: languageRef.current,
+        mode: pace ?? (traced ? "trace" : "standard"),
+        execution_status: result.status,
+        input_count: inputs.length,
+        auto_input_count: filled.length,
       });
       const trace = result.trace ?? [];
       // Played or tabled from the algorithm's own code, past a frame's sample values.

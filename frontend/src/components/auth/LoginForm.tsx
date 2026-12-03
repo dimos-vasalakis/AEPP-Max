@@ -4,6 +4,7 @@ import type { AuthError, Provider } from "@supabase/supabase-js";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import { type FormEvent, type ReactNode, useState, useSyncExternalStore } from "react";
 import { authLinkError, safeNext } from "@/lib/redirect";
 import { createClient } from "@/lib/supabase/client";
@@ -106,6 +107,7 @@ export function LoginForm() {
       },
     });
     if (error) setProblem(sendError(error, mode));
+    else posthog.capture("authentication_started", { method: "email_link", mode });
     setState(error ? "error" : "sent");
   }
 
@@ -126,6 +128,7 @@ export function LoginForm() {
     if (!(await providerEnabled(provider))) {
       return fail("Αυτός ο τρόπος σύνδεσης δεν είναι ενεργός ακόμα. Χρησιμοποίησε το email σου.");
     }
+    posthog.capture("authentication_started", { method: provider, mode });
     window.location.assign(data.url);
   }
 

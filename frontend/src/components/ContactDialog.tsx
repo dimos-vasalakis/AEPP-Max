@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import posthog from "posthog-js";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { useUser } from "@/lib/supabase/useUser";
 
@@ -93,6 +94,7 @@ export function ContactDialog({ lang = "el", onClose }: { lang?: Lang; onClose: 
     setError(null);
     try {
       await apiFetch<void>("/contact", { method: "POST", body: JSON.stringify(body) });
+      posthog.capture("contact_message_sent", { language: lang, signed_in: Boolean(user) });
       setState("sent");
     } catch (err) {
       setState("idle");
