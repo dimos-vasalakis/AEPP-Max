@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import posthog from "posthog-js";
 import { install, useInstallWay } from "@/lib/install";
 import type { Lang } from "./copy";
 
@@ -29,7 +30,10 @@ export function InstallButton({ className, lang }: { className: string; lang: La
     return (
       <button
         type="button"
-        onClick={() => void install().then((done) => setDeclined(!done))}
+        onClick={() => {
+          posthog.capture("app_install_requested", { language: lang });
+          void install().then((done) => setDeclined(!done));
+        }}
         className={className}
       >
         <DownloadIcon />

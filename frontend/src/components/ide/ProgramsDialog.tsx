@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import posthog from "posthog-js";
 import {
   createProgram,
   deleteProgram,
@@ -111,7 +112,12 @@ export function ProgramsDialog({
     const failed = await onOpen(id);
     setBusy(null);
     if (failed) setError(failed);
-    else close();
+    else {
+      posthog.capture("program_opened", {
+        language: programs.find((program) => program.id === id)?.language,
+      });
+      close();
+    }
   }
 
   function rename(id: string, title: string) {
@@ -122,6 +128,7 @@ export function ProgramsDialog({
       const saved = await updateProgram(id, { title });
       replace((all) => all.map((p) => (p.id === id ? saved : p)));
       onRenamed(id, saved.title);
+      posthog.capture("program_renamed", { language: saved.language });
     });
   }
 
@@ -134,6 +141,7 @@ export function ProgramsDialog({
         language: original.language,
       });
       replace((all) => [copy, ...all]);
+      posthog.capture("program_duplicated", { language: copy.language });
     });
   }
 
@@ -143,6 +151,9 @@ export function ProgramsDialog({
       await deleteProgram(id);
       replace((all) => all.filter((p) => p.id !== id));
       onDeleted(id);
+      posthog.capture("program_deleted", {
+        language: programs.find((program) => program.id === id)?.language,
+      });
     });
   }
 

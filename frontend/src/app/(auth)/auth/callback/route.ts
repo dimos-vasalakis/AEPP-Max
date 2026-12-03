@@ -1,5 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
-import { NextResponse } from "next/server";
+import { SeverityNumber } from "@opentelemetry/api-logs";
+import { after, NextResponse } from "next/server";
+import { flushPostHogLogs, getPostHogLogger } from "@/instrumentation";
 import { safeNext } from "@/lib/redirect";
 import { supabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +17,7 @@ const EMAIL_OTP_TYPES: readonly string[] = [
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
+  const logger = getPostHogLogger();
   const code = searchParams.get("code");
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type");
@@ -36,7 +39,21 @@ export async function GET(request: Request) {
         : code
           ? await supabase.auth.exchangeCodeForSession(code)
           : { error: new Error("unsupported link") };
-    if (!error) return NextResponse.redirect(`${origin}${next}`);
+    if (!error) {
+      logger?.emit({
+        body: "Auth callback completed",
+        severityNumber: SeverityNumber.INFO,
+        attributes: { callback_method: tokenHash ? "email_link" : "authorization_code", outcome: "success" },
+      });
+      after(flushPostHogLogs);
+      return NextResponse.redirect(`${origin}${next}`);
+    }
+    logger?.emit({
+      body: "Auth callback completed",
+      severityNumber: SeverityNumber.WARN,
+      attributes: { callback_method: tokenHash ? "email_link" : "authorization_code", outcome: "failed" },
+    });
+    after(flushPostHogLogs);
     console.error("auth callback:", error.message);
     failed.searchParams.set("error_description", error.message);
   }

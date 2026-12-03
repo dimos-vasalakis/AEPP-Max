@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import posthog from "posthog-js";
 import {
   type FormEvent,
   type ReactNode,
@@ -283,9 +284,10 @@ export function AgentPanel({
   const apply = useCallback(
     (proposal: Proposal) => {
       onEdit(proposal.code);
+      posthog.capture("agent_change_applied", { language });
       setMessages((ms) => settle(ms, "applied"));
     },
-    [onEdit],
+    [onEdit, language],
   );
   const shortcut = pending !== null && pending.base === code && Boolean(user);
   useEffect(() => {
@@ -343,6 +345,12 @@ export function AgentPanel({
       { role: "user", text: message },
       { role: "assistant", parts: [] },
     ]);
+    posthog.capture("agent_request_submitted", {
+      mode,
+      approval_required: approving,
+      language,
+      effort: sentEffort ?? "default",
+    });
     const controller = new AbortController();
     abort.current = controller;
     try {
