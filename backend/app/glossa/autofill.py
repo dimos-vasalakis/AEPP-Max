@@ -40,6 +40,7 @@ NARROW = 10
 # How deep a sum is followed for caps (`ν + 1 + 1 …`): far past any index or bound a
 # student writes, and well inside Python's recursion limit.
 MAX_LINEAR_DEPTH = 50
+COPY_ROUNDS = 20  # how long a chain of copies is followed (`ν <- κ`, `κ <- λ`, …)
 
 NAMES = ("ΜΑΡΙΑ", "ΝΙΚΟΣ", "ΕΛΕΝΗ", "ΓΙΩΡΓΟΣ", "ΑΝΝΑ", "ΚΩΣΤΑΣ", "ΣΟΦΙΑ", "ΔΗΜΗΤΡΗΣ")
 
@@ -296,7 +297,8 @@ class Autofill:
             for key, value in copies
             if key not in ((self.linear(value, scope) or ({}, 0))[0])
         ]
-        for _ in range(len(copies)):
+        # At most COPY_ROUNDS links: this runs before the clock starts.
+        for _ in range(min(len(copies), COPY_ROUNDS)):
             changed = False
             for key, value in copies:
                 cap = scope.hints[key].cap if key in scope.hints else None

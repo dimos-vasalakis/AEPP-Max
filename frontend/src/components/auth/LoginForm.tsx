@@ -150,10 +150,19 @@ export function LoginForm() {
           Η σύνδεση δεν έχει ρυθμιστεί ακόμα (λείπουν τα κλειδιά Supabase στο .env.local).
         </p>
       ) : state === "sent" ? (
-        <p className="text-sm">
-          {copy.sent} {email}. Άνοιξέ τον <strong>σε αυτόν τον browser</strong>. Αν δεν τον βλέπεις,
-          κοίτα και στα ανεπιθύμητα.
-        </p>
+        <>
+          <p className="text-sm">
+            {copy.sent} {email}. Άνοιξέ τον <strong>σε αυτόν τον browser</strong>. Αν δεν τον
+            βλέπεις, κοίτα και στα ανεπιθύμητα.
+          </p>
+          <button
+            type="button"
+            onClick={() => setState("idle")}
+            className="mt-3 text-sm text-accent hover:underline"
+          >
+            Λάθος email ή δεν ήρθε; Στείλε νέο σύνδεσμο
+          </button>
+        </>
       ) : (
         <>
           <div className="mb-4 flex justify-center gap-3">

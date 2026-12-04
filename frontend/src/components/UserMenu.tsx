@@ -104,7 +104,8 @@ export function UserMenu() {
           confirmLabel="Αποσύνδεση"
           onConfirm={() => {
             setAskSignOut(false);
-            createClient().auth.signOut();
+            // Only here, as the question says: the default ends every device's session.
+            void createClient().auth.signOut({ scope: "local" });
           }}
           onCancel={() => setAskSignOut(false)}
         >

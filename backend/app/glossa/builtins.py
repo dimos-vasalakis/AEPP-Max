@@ -11,6 +11,10 @@ from app.glossa.errors import GlossaError
 
 Number = int | float
 
+# Reals this close are equal (comparisons and these functions), so 10 / 3 * 3 = 10 is
+# ΑΛΗΘΗΣ, as in the Διερμηνευτής.
+COMPARE_DECIMALS = 8
+
 
 def hm(x: Number) -> float:
     return math.sin(math.radians(x))
@@ -27,9 +31,10 @@ def ef(x: Number) -> float:
 
 
 def t_r(x: Number) -> float:
-    if x < 0:
+    # As comparisons see it: a Δ of -5.6e-17 has just passed the student's own Δ < 0 check.
+    if round(x, COMPARE_DECIMALS) < 0:
         raise GlossaError("Η συνάρτηση Τ_Ρ δεν μπορεί να λάβει αρνητική τιμή.")
-    return math.sqrt(x)
+    return math.sqrt(max(x, 0))
 
 
 def log(x: Number) -> float:
@@ -46,8 +51,9 @@ def e(x: Number) -> float:
 
 
 def a_m(x: Number) -> int:
-    # Ακέραιο μέρος as in Greek school maths: the floor, so Α_Μ(-2.5) = -3.
-    return math.floor(x)
+    # Ακέραιο μέρος as in Greek school maths: the floor, so Α_Μ(-2.5) = -3. Of the value
+    # as comparisons see it: 4.35 * 100 is 434.99999999999994, which = 435 is ΑΛΗΘΗΣ for.
+    return math.floor(round(x, COMPARE_DECIMALS))
 
 
 def a_t(x: Number) -> Number:

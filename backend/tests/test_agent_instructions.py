@@ -31,6 +31,12 @@ def test_a_proposal_is_not_shown_as_the_editor() -> None:
     assert "The student's editor right now:" in prompt(context)
 
 
+def test_the_code_keeps_its_line_numbers() -> None:
+    # Leading blank lines count in the editor's and run_program's line numbers.
+    assert "```\n\n\n  ΓΡΑΨΕ 1\n```" in prompt(AgentContext(code="\n\n  ΓΡΑΨΕ 1\n\n", mode="ask"))
+    assert "(κενός)" in prompt(AgentContext(code=" \n\n", mode="ask"))
+
+
 def test_the_prompt_follows_the_editor_language() -> None:
     glossa = prompt(AgentContext(code="", mode="ask"))
     pseudocode = prompt(AgentContext(code="", mode="ask", language="pseudocode"))

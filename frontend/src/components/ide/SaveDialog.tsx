@@ -25,6 +25,8 @@ export function SaveDialog({ signedIn, language, suggested, onSave, onSignIn, on
   const [title, setTitle] = useState(suggested);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The same as `saving`, but already false when a finished save's close event comes.
+  const busy = useRef(false);
 
   useEffect(() => {
     const el = dialog.current;
@@ -42,9 +44,11 @@ export function SaveDialog({ signedIn, language, suggested, onSave, onSignIn, on
     e.preventDefault();
     const name = title.trim();
     if (!name || saving) return;
+    busy.current = true;
     setSaving(true);
     setError(null);
     const failed = await onSave(name);
+    busy.current = false;
     setSaving(false);
     if (failed) setError(failed);
     else dialog.current?.close();
@@ -54,7 +58,9 @@ export function SaveDialog({ signedIn, language, suggested, onSave, onSignIn, on
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      onClose={onClose}
+      // A second Esc gets past onCancel (the browser's close watcher): as ContactDialog, it
+      // opens again until the answer, which would have nowhere to show.
+      onClose={() => (busy.current ? dialog.current?.showModal() : onClose())}
       onCancel={(e) => saving && e.preventDefault()}
       onClick={(e) => e.target === e.currentTarget && !saving && dialog.current?.close()}
       className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-border bg-panel p-0 text-sm text-text shadow-2xl backdrop:bg-bg/70 backdrop:backdrop-blur-sm"

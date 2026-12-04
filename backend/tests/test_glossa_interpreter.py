@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from app.core.config import Settings
@@ -865,3 +867,81 @@ def test_a_string_variable_into_a_boolean_parameter_is_refused() -> None:
         "Σε ΚΑΛΕΣΕ πρέπει να έχουν τον ίδιο τύπο."
     )
     assert (result.error.line, result.error.column) == (6, 16)  # the s in Δείξε(s)
+
+
+REALS = "ΜΕΤΑΒΛΗΤΕΣ\n  ΠΡΑΓΜΑΤΙΚΕΣ: x, α, β, γ, Δ\n  ΑΚΕΡΑΙΕΣ: i, Π[5]"
+
+
+class TestRealsNextToAnInteger:
+    """What comparisons call equal, the functions and ΓΡΑΨΕ do too."""
+
+    @pytest.mark.parametrize("values", [("0.1", "0.6", "0.9"), ("0.1", "1.2", "3.6")])
+    def test_the_root_of_a_discriminant_that_passed_its_check(self, values: tuple) -> None:
+        body = (
+            "ΔΙΑΒΑΣΕ α, β, γ\nΔ <- β ^ 2 - 4 * α * γ\n"
+            "ΑΝ Δ < 0 ΤΟΤΕ\nΓΡΑΨΕ 'καμία'\nΑΛΛΙΩΣ\nΓΡΑΨΕ Τ_Ρ(Δ), Δ ^ 0.5\nΤΕΛΟΣ_ΑΝ"
+        )
+        assert output(body, REALS, list(values)) == ["0 0"]
+
+    def test_really_negative_numbers_have_no_root(self) -> None:
+        assert error("ΓΡΑΨΕ Τ_Ρ(-0.0001)")[0].startswith("Η συνάρτηση Τ_Ρ")
+        assert error("ΓΡΑΨΕ (-0.0001) ^ 0.5")[0].startswith("Αρνητικός αριθμός")
+
+    def test_the_integer_part_of_a_real_that_equals_an_integer(self) -> None:
+        body = "x <- 4.35 * 100\nΓΡΑΨΕ x, Α_Μ(x), Α_Μ(-x), Α_Μ(2.99), Α_Μ(-2.5)"
+        assert output(body, REALS) == ["435 435 -435 2 -3"]
+        assert output("x <- 0.29 * 100\nΓΡΑΨΕ Α_Μ(x) = x", REALS) == ["ΑΛΗΘΗΣ"]
+
+    @pytest.mark.parametrize(
+        ("expr", "printed"),
+        [
+            ("1 / 8", "0.13"),
+            ("14.125", "14.13"),
+            ("2.675", "2.68"),
+            ("-2.675", "-2.68"),
+            ("1.004", "1"),
+            ("-0.001", "0"),
+            ("10.0 ^ 20", "100000000000000000000"),
+        ],
+    )
+    def test_halves_are_printed_rounded_up(self, expr: str, printed: str) -> None:
+        assert output(f"ΓΡΑΨΕ {expr}") == [printed]
+
+
+def test_a_function_needs_its_arguments_to_have_values() -> None:
+    function = (
+        "ΣΥΝΑΡΤΗΣΗ Φ(α): ΑΚΕΡΑΙΑ\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: α\nΑΡΧΗ\n  Φ <- 1\nΤΕΛΟΣ_ΣΥΝΑΡΤΗΣΗΣ"
+    )
+    for arg, message in (
+        ("i", "Η μεταβλητή i δεν έχει πάρει τιμή."),
+        ("Π[2]", "Το στοιχείο Π[2] δεν έχει πάρει τιμή."),
+    ):
+        result = run(program(f"ΓΡΑΨΕ Φ({arg})", REALS, function))
+        assert result.error is not None and result.error.message == message
+
+
+def test_an_element_out_of_bounds_is_an_error_before_asking_for_its_value() -> None:
+    message, _ = error("ΔΙΑΒΑΣΕ Π[6]", REALS)
+    assert message == "Ο δείκτης 6 είναι εκτός ορίων του πίνακα Π (1..5)."
+    # The variables before it are read first, so its index can be one of them.
+    assert output("ΔΙΑΒΑΣΕ i, Π[i]\nΓΡΑΨΕ Π[2]", REALS, ["2", "7"]) == ["7"]
+
+
+def test_the_trace_of_a_condition_on_two_lines_is_on_its_keywords_line() -> None:
+    body = "i <- 0\nΑΡΧΗ_ΕΠΑΝΑΛΗΨΗΣ\ni <- i + 1\nΜΕΧΡΙΣ_ΟΤΟΥ i > 1\n& ΚΑΙ i < 9"
+    result = run(
+        f"ΠΡΟΓΡΑΜΜΑ Τ\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: i\nΑΡΧΗ\n{body}\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ", trace=True
+    )
+    assert [s.line for s in result.trace or [] if s.condition is not None] == [8, 8]
+
+
+def test_autofill_follows_a_long_chain_of_copies_quickly() -> None:
+    names = [f"q{i}" for i in range(3000)]
+    chain = "\n".join(f"{a} <- {b}" for a, b in zip(names, names[1:], strict=False))
+    source = program(
+        f"ΑΝ ΨΕΥΔΗΣ ΤΟΤΕ\nΠ[q0] <- 1\n{chain}\nΤΕΛΟΣ_ΑΝ",
+        f"ΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: Π[5], {', '.join(names)}",
+    )
+    start = time.monotonic()
+    assert run(source, autofill=True).status == "ok"
+    assert time.monotonic() - start < 2  # it took 6 s

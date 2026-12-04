@@ -33,3 +33,9 @@ describe("toDiagnostic", () => {
     expect(toDiagnostic(doc, error(null, null, null))).toBeNull();
   });
 });
+
+it("counts an emoji before the error as one column, as the backend does", () => {
+  const line = Text.of(["ΓΡΑΨΕ '😀' xy"]);
+  const d = toDiagnostic(line, error(1, 11, 13));
+  expect(line.sliceString(d!.from, d!.to)).toBe("xy");
+});

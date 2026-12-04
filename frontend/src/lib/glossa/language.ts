@@ -45,7 +45,7 @@ function parserFor(name: string, keywordList: string[], typeList: string[], symb
       if (stream.match(/^\d+/)) return "integer";
       if (stream.match(symbols)) return "operator";
       if (stream.match(/^[,:()[\]]/)) return "punctuation";
-      if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) {
+      if (stream.match(/^[\p{L}_][\p{L}\p{M}\p{N}_]*/u)) {
         const word = normalizeWord(stream.current());
         if (keywords.has(word)) return "keyword";
         if (types.has(word)) return "typeName";

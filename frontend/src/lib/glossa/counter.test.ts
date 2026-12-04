@@ -2,6 +2,7 @@ import { EditorSelection, EditorState, type Extension, Text } from "@codemirror/
 import { describe, expect, it } from "vitest";
 import { glossaAutocase } from "./autocase";
 import { forCounter, glossaCounter, latinCounter, renameInUnit } from "./counter";
+import { editorLanguage } from "./editorLanguage";
 import { glossaIndent } from "./indent";
 import { glossa } from "./language";
 
@@ -197,5 +198,52 @@ describe("typing a ΓΙΑ", () => {
     const t = typing(top, [EditorState.readOnly.of(true)]);
     const text = t.type("για ι απο 1 μεχρι 10\n    γραψε ι");
     expect(t.moveTo(0)).toBe(text);
+  });
+});
+
+describe("a counter on the key of another variable", () => {
+  const type = (doc: string, at: number, text: string, language: "glossa" | "pseudocode") =>
+    EditorState.create({
+      doc,
+      selection: EditorSelection.cursor(at),
+      extensions: [editorLanguage.of(language), glossaCounter],
+    })
+      .update({
+        changes: { from: at, insert: text },
+        selection: EditorSelection.cursor(at + text.length),
+        userEvent: "input.type",
+      })
+      .state.doc.toString();
+
+  it("keeps its name in ψευδογλώσσα, where nothing is declared", () => {
+    const doc = "Αλγόριθμος Α\nx ← 0\nΓια χ";
+    expect(type(doc, doc.length, " ", "pseudocode")).toBe(`${doc} `);
+    // A Latin counter already there is the one meant.
+    const second = "Αλγόριθμος Α\nΓια i από 1 μέχρι 2\nΤέλος_επανάληψης\nΓια ι";
+    expect(type(second, second.length, " ", "pseudocode")).toBe(`${second.slice(0, -1)}i `);
+  });
+
+  it("keeps its name in ΓΛΩΣΣΑ once both are in use", () => {
+    const doc = "ΠΡΟΓΡΑΜΜΑ Α\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: χ, x\nΑΡΧΗ\n  ΓΙΑ χ ΑΠΟ 1 ΜΕΧΡΙ 1\n  x <- x + χ";
+    const at = doc.indexOf("ΜΕΧΡΙ 1") + 7;
+    expect(type(doc, at, "0", "glossa")).toBe(`${doc.slice(0, at)}0${doc.slice(at)}`);
+  });
+
+  it("becomes the declared Latin one when the Greek isn't declared, whatever else has its letter", () => {
+    const start = (name: string, rest: string) =>
+      `ΠΡΟΓΡΑΜΜΑ ${name}\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: k\nΑΡΧΗ\n${rest}  ΓΙΑ `;
+    const named = start("Κ", "");
+    expect(type(`${named}κ`, named.length + 1, " ", "glossa")).toBe(`${named}k `);
+    const used = start("Α", "  κ <- 5\n");
+    expect(type(`${used}κ`, used.length + 1, " ", "glossa")).toBe(`${used.replace("κ <-", "k <-")}k `);
+    // A constant is a name of its own.
+    const constant = "ΠΡΟΓΡΑΜΜΑ Α\nΣΤΑΘΕΡΕΣ\n  κ = 5\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: k\nΑΡΧΗ\n  ΓΙΑ κ";
+    expect(type(constant, constant.length, " ", "glossa")).toBe(`${constant} `);
+  });
+
+  it("is not looked for inside a word with separate accent marks", () => {
+    const word = "άθροισμα".normalize("NFD");
+    const doc = `ΠΡΟΓΡΑΜΜΑ Α\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: α, ${word}\nΑΡΧΗ\n  ΓΙΑ α`;
+    expect(type(doc, doc.length, " ", "glossa")).toContain(`ΑΚΕΡΑΙΕΣ: a, ${word}`);
   });
 });

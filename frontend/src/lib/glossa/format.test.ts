@@ -148,3 +148,16 @@ describe("formatChanges", () => {
     expect(formatChanges(next, "glossa")).toEqual([]);
   });
 });
+
+describe("a block Αν continued after a comment", () => {
+  it("is layout too: its αλλιώς keeps belonging to the same Αν", () => {
+    const code = [
+      "Αλγόριθμος Τ", "  Διάβασε x, y", "  Αν x > 0 τότε", "    Αν y > 0 τότε", "    ! και τα δύο", "",
+      "    & Εμφάνισε 1", "  αλλιώς", "    Εμφάνισε 2", "  Τέλος_αν", "Τέλος Τ",
+    ].join("\n");
+    const tidy = formatCode(code, "pseudocode").split("\n");
+    // The inner Αν further in than the αλλιώς, so it doesn't take it.
+    expect(tidy[3]).toBe("    Αν y > 0 τότε");
+    expect(tidy[7]).toBe("  αλλιώς");
+  });
+});

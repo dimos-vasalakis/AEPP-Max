@@ -92,3 +92,29 @@ describe("an algorithm's name after Τέλος", () => {
     expect(e.text).toBe("ΠΡΟΓΡΑΜΜΑ ΑΒ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ Α");
   });
 });
+
+describe("removing the name after Τέλος", () => {
+  const doc = "Αλγόριθμος Αβγ\nx ← 1\nΤέλος Αβγ";
+  const at = doc.lastIndexOf("Αβγ");
+
+  it("leaves the header's, which an algorithm must have", () => {
+    const commented = editor(doc);
+    commented.edit({ changes: { from: at, insert: "!" } });
+    expect(commented.text).toBe("Αλγόριθμος Αβγ\nx ← 1\nΤέλος !Αβγ");
+    const deleted = editor(doc);
+    deleted.edit({ changes: { from: at, to: at + 3 }, userEvent: "delete.group" });
+    expect(deleted.text).toBe("Αλγόριθμος Αβγ\nx ← 1\nΤέλος ");
+  });
+
+  it("letter by letter, to type another, still renames the header", () => {
+    const e = editor(doc);
+    for (let i = 0; i < 3; i++) {
+      const end = e.text.length;
+      e.edit({ changes: { from: end - 1, to: end }, userEvent: "delete.backward" });
+    }
+    const typed = (text: string) => e.edit({ changes: { from: e.text.length, insert: text } });
+    typed("Δ");
+    typed("ε");
+    expect(e.text).toBe("Αλγόριθμος Δε\nx ← 1\nΤέλος Δε");
+  });
+});

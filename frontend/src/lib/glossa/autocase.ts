@@ -16,7 +16,7 @@ import { codeWords, lastWord } from "./words";
 // Names, strings and comments are left alone, Latin names included («arxi»
 // stays a name once declared or used elsewhere).
 
-const WORD_CHAR = /^[\p{L}\p{N}_]/u;
+const WORD_CHAR = /^[\p{L}\p{M}\p{N}_]/u;
 
 export const DECLARATION = new RegExp(`^\\s*(${DECLARATION_TYPES.join("|")})\\s*:`, "u");
 
@@ -63,13 +63,17 @@ export function keywordFix(
   return canonical === word ? null : { from, to: offset, insert: canonical };
 }
 
+/** Lines where only names follow the first word (before a ΣΥΝΑΡΤΗΣΗ's «: type»). */
+const NAMES_AFTER = /^\s*(ΠΡΟΓΡΑΜΜΑ|ΣΥΝΑΡΤΗΣΗ|ΔΙΑΔΙΚΑΣΙΑ|ΑΛΓΟΡΙΘΜΟΣ|ΔΕΔΟΜΕΝΑ|ΑΠΟΤΕΛΕΣΜΑΤΑ|ΔΙΑΒΑΣΕ)\s[^:]*$/u;
+
 /**
  * Whether a Latin word that spells `key` is the keyword rather than a name: not
- * in a declaration («ΑΚΕΡΑΙΕΣ: arxi»), and ΑΡΧΗ only alone on its line, finished
+ * in a declaration («ΑΚΕΡΑΙΕΣ: arxi») or where only a name fits («ΔΙΑΒΑΣΕ apo»), and ΑΡΧΗ only alone on its line, finished
  * with Enter (a space after «arxi» may be followed by «<- 1»).
  */
 function latinMeantGreek(key: string, lineText: string, from: number, to: number): boolean {
-  if (DECLARATION.test(normalizeWord(lineText.slice(0, from)))) return false;
+  const before = normalizeWord(lineText.slice(0, from));
+  if (DECLARATION.test(before) || NAMES_AFTER.test(before)) return false;
   if (key === "ΑΡΧΗ") return lineText.slice(0, from).trim() === "" && lineText.slice(to) === "";
   return true;
 }
@@ -91,11 +95,12 @@ export function symbolFix(lineText: string, offset: number, language: Language):
 /**
  * «--» followed by a space typed at `offset` (the space's position in the line)
  * becomes the assignment arrow: «<-» in ΓΛΩΣΣΑ, «←» in ψευδογλώσσα. Not in strings or
- * comments, and not part of a longer run of dashes.
+ * comments, and not part of a longer run of dashes or of «<--» (an arrow and a minus).
  */
 export function dashFix(lineText: string, offset: number, language: Language): Fix | null {
   if (offset < 2 || lineText.slice(offset - 2, offset) !== "--") return null;
-  if (lineText[offset - 3] === "-" || inCommentOrString(lineText.slice(0, offset - 2))) return null;
+  if (/[-<←]/.test(lineText[offset - 3] ?? "")) return null;
+  if (inCommentOrString(lineText.slice(0, offset - 2))) return null;
   return { from: offset - 2, to: offset, insert: language === "pseudocode" ? "←" : "<-" };
 }
 

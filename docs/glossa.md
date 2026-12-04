@@ -36,8 +36,9 @@ Items marked **Verify** are uncertain. Settle each one against (1) or (2) before
 ## Lexical rules
 
 - **Keywords** are written in capitals in the textbook. We match them without regard to case or accents (`αλλιώς_αν` = `ΑΛΛΙΩΣ_ΑΝ`, `ς` = `Σ`), the same way the editor's highlighter does (`normalizeWord` in `frontend/src/lib/glossa/language.ts`). Keep the two in sync.
-- **Identifiers** start with a letter (Greek or Latin), followed by letters, digits or `_`. They can't be keywords, word operators or built-in names. **Verify:** whether identifiers are case-sensitive and accent-sensitive in the Διερμηνευτής. Pick one rule and use it in the lexer, the parser's name checks and the trace's variable names.
+- **Identifiers** start with a letter (Greek or Latin, no other alphabet), followed by letters, digits or `_`. They can't be keywords, word operators or built-in names. **Verify:** whether identifiers are case-sensitive and accent-sensitive in the Διερμηνευτής. Pick one rule and use it in the lexer, the parser's name checks and the trace's variable names.
 - **Numbers:** integer `12`; real `3.14` (decimal point, digits on both sides). **Verify:** whether `.5`, `5.` and exponent notation are allowed.
+- **Blanks** are spaces and tabs, and also the invisible characters that come with pasted text (no-break space, zero-width space, BOM).
 - **Strings:** `'...'` or `"..."`, on one line.
 - **Logical constants:** `ΑΛΗΘΗΣ`, `ΨΕΥΔΗΣ`.
 - **Assignment:** `<-`. The textbook prints `←`, so accept that too.
@@ -148,9 +149,9 @@ Implemented and tested in `backend/app/glossa/builtins.py`.
 
 | Function | Meaning |
 |---|---|
-| `Α_Μ(x)` | integer part (floor, so `Α_Μ(-2.5) = -3`). **Verify** this with the Διερμηνευτής; js-glossa uses floor. |
+| `Α_Μ(x)` | integer part (floor, so `Α_Μ(-2.5) = -3`), of `x` rounded to 8 decimals as in comparisons (`Α_Μ(0.29 * 100) = 29`). **Verify** this with the Διερμηνευτής; js-glossa uses floor. |
 | `Α_Τ(x)` | absolute value |
-| `Τ_Ρ(x)` | square root; an error if `x < 0` |
+| `Τ_Ρ(x)` | square root; an error if `x < 0` (a negative that is zero to 8 decimals counts as 0) |
 | `ΗΜ(x)`, `ΣΥΝ(x)`, `ΕΦ(x)` | sine, cosine, tangent of `x` **in degrees**; `ΕΦ` is an error at 90° + k·180° |
 | `ΛΟΓ(x)` | natural logarithm; an error if `x <= 0` |
 | `Ε(x)` | e^x |
@@ -179,10 +180,11 @@ The parser (`backend/app/glossa/parser.py`, `checker.py`) had to pick something 
 | `ΓΙΑ` counter | A simple variable only, not an array element. |
 | Main-program constants in subprograms | Visible; variables are not. |
 | Functions with no parameters | Allowed. |
+| A variable or constant named like the program or algorithm | An error, also in its subprograms (settled with the project owner). |
 | A subprogram named like the program | An error. In ψευδογλώσσα, two algorithms can't share a name either. |
 | `0 < x < 10` | An error that suggests `0 < x ΚΑΙ x < 10`. |
 | Latin look-alikes (`APXH`, `TOTE`) | An error that suggests the Greek keyword. Not raised for `H`, which is a valid Latin variable name. |
-| Constant values | A literal, a signed number, or an earlier constant. No other expressions. |
+| Constant values | A literal, a signed number, or an earlier constant (in a subprogram, also one of the main program's). No other expressions. |
 
 ## Optional: inputs stored in the program
 
@@ -194,15 +196,16 @@ js-glossa reads a top comment `! KEYBOARD_INPUT: 5, 3` as preset inputs for `Δ�
 
 | Point | Choice |
 |---|---|
-| Printing reals | 2 decimals, trailing zeros dropped: `1/3` → `0.33`, `10/4` → `2.5`, `4/2` → `2`. |
-| Comparing reals | Rounded to 8 decimals first, so `10 / 3 * 3 = 10` and `0.1 + 0.2 = 0.3` are ΑΛΗΘΗΣ. |
+| Printing reals | 2 decimals, halves rounded away from zero as by hand (`0.125` → `0.13`, **Verify**), trailing zeros dropped: `1/3` → `0.33`, `10/4` → `2.5`, `4/2` → `2`. |
+| Comparing reals | Rounded to 8 decimals first, so `10 / 3 * 3 = 10` and `0.1 + 0.2 = 0.3` are ΑΛΗΘΗΣ. `Α_Μ`, `Τ_Ρ` and `^` allow for the same error, so they agree with `=` (provisional: **Verify** `Α_Μ(0.29 * 100)`). |
+| Arguments without a value | A variable with no value may be passed to a procedure (which may fill it), not to a function: an error at the call. |
 | `ΓΡΑΨΕ a, b` | Values are joined with no separator, except a space between two numbers (`ΓΡΑΨΕ 1, 2` → `1 2`). |
 | `ΓΡΑΨΕ` ending in a space | The line stays open and the next ΓΡΑΨΕ continues it; that one trailing space is dropped (two spaces leave one). ΔΙΑΒΑΣΕ closes the line. |
 | ΚΑΙ / Ή | Both sides are always evaluated, so `ΟΣΟ i <= 10 ΚΑΙ Α[i] <> 0` fails at `i = 11`, as the textbook warns. |
 | DIV / MOD | Floored (the Διερμηνευτής's default, Knuth's definition): `-7 DIV 2 = -4`, `-7 MOD 2 = 1`. **Verify.** |
 | `=` / `<>` on ΛΟΓΙΚΗ | Allowed; `<`, `>` on ΛΟΓΙΚΗ are errors. |
 | `ΓΙΑ` | Bounds and step evaluated once; the counter is updated as `counter + step` each round, so after the loop it holds the first value past the bound. `ΜΕ_ΒΗΜΑ 0` is an error. Real counters and steps work. A ΓΙΑ inside another ΓΙΑ cannot use the same counter (a runtime error at the inner one, when it starts). |
-| Input | An integer variable takes only an integer; a real one also accepts a decimal comma (`2,5`); a ΛΟΓΙΚΗ one accepts ΑΛΗΘΗΣ/ΨΕΥΔΗΣ in any case or accents; ΧΑΡΑΚΤΗΡΕΣ take the text as typed. A wrong value ends the run with an error. |
+| Input | An integer variable takes only an integer; a real one also accepts a decimal comma (`2,5`); a ΛΟΓΙΚΗ one accepts ΑΛΗΘΗΣ/ΨΕΥΔΗΣ in any case or accents; ΧΑΡΑΚΤΗΡΕΣ take the text as typed. A wrong value ends the run with an error. `ΔΙΑΒΑΣΕ Π[i]` checks the index before it asks for the value. |
 | Strings with `+` | An error (no concatenation), as the textbook says. |
 | Limits | Call depth 200, arrays up to 1,000,000 cells (2,000,000 live across all running calls), integers up to 10^100 (literals and inputs too): past them, a runtime error instead of a hung worker. A run reads at most 1,000 inputs (typed or made up) and stops at the next ΔΙΑΒΑΣΕ; steps, output and wall-clock time (10 s) are capped too, each with its own message. |
 | Πίνακας τιμών (trace) | Our choice; the textbook writes the table by hand. One row per executed statement, with the values it set and a condition's value. A call adds a row on the subprogram's first line with its scalar parameters; after the subprogram's rows, a row back on the calling line holds what the call changed there: a function's value assigned, a condition, and only those arguments whose values the procedure actually changed. Tests: `TestTrace`. |
@@ -239,7 +242,7 @@ z ← y
 - **One-line Αν:** `Αν συνθήκη τότε εντολή` needs no `Τέλος_αν`. Branches may also hold their statement on their own line (`αλλιώς_αν a = 2 τότε εκτύπωσε "Β"`), as in the textbook's example 4; once an `αλλιώς_αν` or `αλλιώς` follows, the Αν ends with `Τέλος_αν`. A one-line Αν takes the `αλλιώς`/`Τέλος_αν` below it only if that word is indented at least as far as the Αν; less indented, it belongs to an Αν further out.
 - **Δεδομένα / Αποτελέσματα:** `Δεδομένα // α, β //` on the second line, `Αποτελέσματα // γ //` just before `Τέλος`, at least one name and names only (the textbook's `// M1,M2 ακέραιοι //` is an error that says to move the description to a `!` comment).
 - **Several algorithms:** they follow one another; the first one runs. It reads its Δεδομένα from the keyboard before its first statement and shows its Αποτελέσματα at the end, on one line, as `Εμφάνισε` would (an array: its elements in order). A whole array can't be read as a Δεδομένο.
-- **Calls:** `Κάλεσε Χ(α, β, γ)` gives Χ's Δεδομένα in order, then its Αποτελέσματα that aren't also Δεδομένα; after Χ returns, every Αποτέλεσμα is copied back to the variable given in its place (a Δεδομένο that is also an Αποτέλεσμα, such as `table` in the textbook's Φυσαλίδα, returns through its own argument). Δεδομένα go in by value; arrays as copies. `Χ(α, β)` inside an expression takes only the Δεδομένα and is the value of Χ's single Αποτέλεσμα, as in the textbook's recursive Παραγοντικό, Ευκλείδης and Fibonacci. Recursion depth is capped as in ΓΛΩΣΣΑ, and so are the array cells copied into calls still running (1,000,000), since a deep recursion passing an array holds a copy per level.
+- **Calls:** `Κάλεσε Χ(α, β, γ)` gives Χ's Δεδομένα in order, then its Αποτελέσματα that aren't also Δεδομένα; after Χ returns, every Αποτέλεσμα is copied back to the variable given in its place (a Δεδομένο that is also an Αποτέλεσμα, such as `table` in the textbook's Φυσαλίδα, returns through its own argument). Δεδομένα go in by value; arrays as copies. `Χ(α, β)` inside an expression takes only the Δεδομένα and is the value of Χ's single Αποτέλεσμα, as in the textbook's recursive Παραγοντικό, Ευκλείδης and Fibonacci. An array Αποτέλεσμα changes only the elements the algorithm set; the caller's others stay. An index in an argument (`Κάλεσε Χ(Π[i])`, `Αντιμετάθεσε Π[i], Π[j]`) is evaluated once, at the call. Recursion depth is capped as in ΓΛΩΣΣΑ, and so are the array cells copied into calls still running (1,000,000), since a deep recursion passing an array holds a copy per level.
 - **Διάβασε** takes the type of what is typed: an integer, a real (`2.5` or `2,5`), `Αληθής`/`Ψευδής`, otherwise text.
 - Everything else (operators, built-in functions, printing, comparisons, ΓΙΑ, limits) is as in ΓΛΩΣΣΑ above.
 

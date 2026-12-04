@@ -13,10 +13,11 @@ import sys
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.glossa import nodes as n
 from app.glossa.autofill import MAX_AUTO_INPUTS, Autofill
-from app.glossa.builtins import BUILTINS
+from app.glossa.builtins import BUILTINS, COMPARE_DECIMALS
 from app.glossa.errors import GlossaError
 from app.glossa.lexer import normalize
 from app.glossa.result import (
@@ -33,7 +34,7 @@ from app.glossa.result import (
 Value = int | float | str | bool
 
 PRINT_DECIMALS = 2  # ΓΡΑΨΕ 1/3 → 0.33, as the Διερμηνευτής prints by default
-COMPARE_DECIMALS = 8  # so 10 / 3 * 3 = 10 is ΑΛΗΘΗΣ, as in the Διερμηνευτής
+PRINT_STEP = Decimal(1).scaleb(-PRINT_DECIMALS)
 MAX_CALL_DEPTH = 200
 MAX_ARRAY_CELLS = 1_000_000
 MAX_INTEGER = 10**100  # far beyond any exercise; stops 9^9^9 from eating the CPU
@@ -169,7 +170,13 @@ def format_value(value: Value) -> str:
     if isinstance(value, bool):
         return "ΑΛΗΘΗΣ" if value else "ΨΕΥΔΗΣ"
     if isinstance(value, float):
-        text = f"{value:.{PRINT_DECIMALS}f}".rstrip("0").rstrip(".")
+        text = f"{value:.{PRINT_DECIMALS}f}"
+        if abs(value) < 1e15:  # past it a float has no decimals to round
+            # Halves go up, as students round by hand: 14.125 → 14.13, and 2.675 → 2.68,
+            # though the float behind it is a little less.
+            exact = Decimal(repr(round(value, COMPARE_DECIMALS)))
+            text = f"{exact.quantize(PRINT_STEP, ROUND_HALF_UP):f}"
+        text = text.rstrip("0").rstrip(".")
         return "0" if text == "-0" else text
     return str(value)
 
@@ -319,13 +326,18 @@ class _Machine:
         if stopped or time.monotonic() > self.deadline:
             raise _Limit("time")
 
-    def tick(self, node: n.Node, frame: _Frame) -> None:
-        """Count a step; start its trace entry."""
+    def tick(self, node: n.Node, frame: _Frame, line: int | None = None) -> None:
+        """Count a step; start its trace entry, on the node's line unless told another."""
         self.count_step()
         self.resume = None
         if self.trace is not None:
             self.step = self.record(
-                TraceStep(line=node.line, scope=frame.unit.name, depth=frame.depth, call=frame.call)
+                TraceStep(
+                    line=line or node.line,
+                    scope=frame.unit.name,
+                    depth=frame.depth,
+                    call=frame.call,
+                )
             )
 
     def charge(self, cells: int) -> None:
@@ -593,7 +605,7 @@ class _Machine:
         # What a procedure would copy back to, said as the type mismatch's message names it.
         mismatch: str | None = None
         if isinstance(arg, n.Name) and arg.key in caller.values:
-            # A variable may go in without a value: the procedure may be the one giving it.
+            # It may go into a procedure without a value: that may be what gives it one.
             ref = (caller, arg.key)
             value = caller.values[arg.key]
             declared = caller.types.get(arg.key)
@@ -607,6 +619,11 @@ class _Machine:
                 mismatch = f"ο πίνακας {array.name} έχει {PLURAL_ADJECTIVE[array.type]} τιμές"
         else:
             value = self.eval(arg, caller)
+        if value is UNSET and not procedure:
+            # A function can't give it one, so this is the mistake, not its first use there.
+            shown = arg.name if isinstance(arg, n.Name) else array.label(flat)
+            what = "Η μεταβλητή" if isinstance(arg, n.Name) else "Το στοιχείο"
+            raise _error(arg, f"{what} {shown} δεν έχει πάρει τιμή.")
         if procedure and mismatch is not None:
             raise _error(
                 arg,
@@ -688,7 +705,9 @@ class _Machine:
                 self.tick(stmt, frame)
                 self.line_open = False  # the student pressed Enter after typing
                 for target in targets:
-                    self.store(target, self.read(target, frame), frame)
+                    # The element first: one out of bounds is an error before asking for a value.
+                    at = self.locate(target, frame)
+                    self.store(target, self.read(target, frame), frame, at)
             case n.Write(values=values):
                 self.tick(stmt, frame)
                 self.write([self.eval(v, frame) for v in values])
@@ -719,10 +738,10 @@ class _Machine:
                     if not self.condition(condition, frame):
                         break
                     self.block(body, frame)
-            case n.RepeatUntil(body=body, condition=condition):
+            case n.RepeatUntil(body=body, until_line=line, condition=condition):
                 while True:
                     self.block(body, frame)
-                    self.tick(condition, frame)
+                    self.tick(condition, frame, line)
                     if self.condition(condition, frame):
                         break
             case n.For():
@@ -868,9 +887,14 @@ class _Machine:
             indices.append(index)
         return array, array.offset(indices, ref)  # type: ignore[arg-type]
 
-    def store(self, target: n.Target, value: Value, frame: _Frame) -> None:
+    def locate(self, target: n.Target, frame: _Frame) -> tuple | None:
+        """Which element `target` is, for `store`; None for a simple variable."""
+        return self.element(target, frame) if isinstance(target, n.Index) else None
+
+    def store(self, target: n.Target, value: Value, frame: _Frame, at: tuple | None = None) -> None:
+        """`at`: the element, if it was located before (its index isn't evaluated again)."""
         if isinstance(target, n.Index):
-            array, flat = self.element(target, frame)
+            array, flat = at or self.element(target, frame)
             stored = self.fit_or_fail(array.type, value, target, array.label(flat))
             array.cells[flat] = stored
             self.note(array.label(flat), stored)
@@ -1009,9 +1033,12 @@ class _Machine:
         return result
 
     def power(self, x: int | float, y: int | float, node: n.Node) -> int | float:
+        root = isinstance(y, float) and not y.is_integer()
+        if root and round(x, COMPARE_DECIMALS) == 0:
+            x = max(x, 0)  # as Τ_Ρ: a -5.6e-17 that the student's x >= 0 let through
         if x == 0 and y < 0:
             raise _error(node, "Διαίρεση με το μηδέν.")
-        if x < 0 and isinstance(y, float) and not y.is_integer():
+        if x < 0 and root:
             raise _error(node, "Αρνητικός αριθμός δεν υψώνεται σε δεκαδική δύναμη.")
         if abs(x) > 1 and y > 0 and y * math.log10(abs(x)) > 100:
             raise _error(node, "Το αποτέλεσμα είναι πολύ μεγάλο.")

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import sentry_sdk
 from agents import set_default_openai_key, set_tracing_disabled
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sentry_sdk.integrations.logging import (
@@ -15,7 +16,13 @@ from sentry_sdk.integrations.logging import (
     ignore_logger_for_sentry_logs,
 )
 from sentry_sdk.types import Hint, Log, Metric, SamplingContext
-from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import (
+    IntegrityError,
+    InterfaceError,
+    OperationalError,
+    SQLAlchemyError,
+)
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.api.v1.endpoints.contact import delete_expired
 from app.api.v1.router import api_router
@@ -144,12 +151,22 @@ app.add_middleware(
 app.include_router(api_router, prefix=API_PREFIX)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # FastAPI's own answer repeats the input, which may not encode (half an emoji, NaN):
+    # a 500 without CORS headers instead of the 422.
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
 @app.exception_handler(OperationalError)
 @app.exception_handler(InterfaceError)
-async def database_unavailable(_: Request, exc: DBAPIError) -> JSONResponse:
-    # Can't reach Postgres (bad DATABASE_URL, Supabase paused, network). Return a
-    # clear 503 instead of a bare 500; handled here so CORS headers are kept.
-    logger.error("Database unavailable: %s", exc.orig)
+@app.exception_handler(PoolTimeoutError)
+async def database_unavailable(_: Request, exc: SQLAlchemyError) -> JSONResponse:
+    # Can't reach Postgres (bad DATABASE_URL, Supabase paused, network), or every pooled
+    # connection is taken. Return a clear 503 instead of a bare 500; handled here so
+    # CORS headers are kept.
+    logger.error("Database unavailable: %s", getattr(exc, "orig", exc))
     return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
 
 

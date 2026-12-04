@@ -45,6 +45,7 @@ describe("authLinkError", () => {
     expect(authLinkError("#error=access_denied&error_code=otp_expired")).toMatch(/έληξε/);
     expect(authLinkError("#error=server_error")).toMatch(/έγκυρος/);
     expect(authLinkError("?error=access_denied&error_code=otp_expired")).toMatch(/έληξε/);
+    expect(authLinkError("?error=access_denied")).toMatch(/ακυρώθηκε/);
     expect(authLinkError("")).toBeNull();
     expect(authLinkError("?mode=signup")).toBeNull();
   });

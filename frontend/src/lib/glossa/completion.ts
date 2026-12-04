@@ -10,6 +10,8 @@ import {
   moveCompletionSelection,
   nextSnippetField,
   prevSnippetField,
+  selectedCompletion,
+  selectedCompletionIndex,
   snippetCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
@@ -166,7 +168,7 @@ const BEFORE_VALUE = new Set([
 const NAME_LISTS = new Set([
   "ΔΙΑΒΑΣΕ", "ΑΝΤΙΜΕΤΑΘΕΣΕ", "ΔΕΔΟΜΕΝΑ", "ΑΠΟΤΕΛΕΣΜΑΤΑ", ...DECLARATION_TYPES,
 ]);
-const FIRST_WORD = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u;
+const FIRST_WORD = /^\s*([\p{L}_][\p{L}\p{M}\p{N}_]*)/u;
 
 /** The place of a word that starts after `before` (the line up to it). */
 export function placeOf(before: string, language: Language = "glossa"): Place {
@@ -393,7 +395,7 @@ export function completionOptions(
 }
 
 function glossaCompletions(context: CompletionContext): CompletionResult | null {
-  const word = context.matchBefore(/[\p{L}_][\p{L}\p{N}_]*/u);
+  const word = context.matchBefore(/[\p{L}_][\p{L}\p{M}\p{N}_]*/u);
   if (!word || (word.from === word.to && !context.explicit)) return null;
   const line = context.state.doc.lineAt(context.pos);
   const before = line.text.slice(0, word.from - line.from);
@@ -420,6 +422,50 @@ function glossaCompletions(context: CompletionContext): CompletionResult | null 
     declarations,
   );
   return options.length ? { from: word.from, options, filter: false } : null;
+}
+
+/**
+ * Whether the word typed from `from` is already what the student means, though
+ * longer ones are on offer (the list leaves the word itself out): «αλλιώς» next to
+ * ΑΛΛΙΩΣ_ΑΝ, or a name of theirs, «ΔΙΑΒΑΣΕ α» next to «άθροισμα».
+ */
+export function typedInFull(text: string, from: number, word: string, language: Language): boolean {
+  const key = normalizeWord(word);
+  const before = text.slice(text.lastIndexOf("\n", from - 1) + 1, from);
+  const place = placeOf(before, language);
+  // Of the words that start a line, those that are also the start of another. A name
+  // alone isn't a statement.
+  if (place === "line-start") return key === "ΑΛΛΙΩΣ" || (key === "ΤΕΛΟΣ" && language === "pseudocode");
+  // Where a name may be a new one, so not in the code yet, one letter is a usual name.
+  // The statement's word: just before it in a one-line «Αν … τότε Διάβασε α».
+  const last = normalizeWord(lastWord(before.trimEnd()) ?? "");
+  const statement = NAME_LISTS.has(last) ? last : normalizeWord(FIRST_WORD.exec(before)?.[1] ?? "");
+  const newNames = language === "pseudocode" ? ["ΓΙΑ", "ΔΙΑΒΑΣΕ", "ΔΕΔΟΜΕΝΑ"] : ["ΓΙΑ", ...DECLARATION_TYPES];
+  if (place === "name" && newNames.includes(statement) && [...key].length === 1) return true;
+  return namesIn(text, from, language).some((name) => normalizeWord(name) === key);
+}
+
+/**
+ * Accept the suggestion, unless the word is typed in full and the student hasn't
+ * moved to a suggestion: the first one, selected by itself, must not replace it.
+ */
+function acceptUnlessTyped(view: EditorView): boolean {
+  const { state } = view;
+  const option = selectedCompletion(state);
+  if (option && selectedCompletionIndex(state) === 0) {
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    const word = lastWord(line.text.slice(0, head - line.from));
+    if (
+      word !== undefined &&
+      normalizeWord(option.label) !== normalizeWord(word) &&
+      typedInFull(state.doc.toString(), head - word.length, word, state.facet(editorLanguage))
+    ) {
+      closeCompletion(view);
+      return false;
+    }
+  }
+  return acceptCompletion(view);
 }
 
 /** Whether the cursor is in the blanks of an inserted block. */
@@ -507,7 +553,8 @@ const oneCursorAfterBlock = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
- * Tab or Enter accepts a suggestion; otherwise, inside an inserted block, Tab
+ * Tab or Enter accepts a suggestion (Enter, and Tab in a block's blank, not in place
+ * of a word typed in full); otherwise, inside an inserted block, Tab
  * (→ at a blank's end, Enter on a block's first line) jumps to the next blank
  * (i → αρχή → τέλος → body); otherwise Tab indents and Enter starts a new line
  * (indent.ts). Ctrl-Space opens the list.
@@ -519,10 +566,12 @@ export const glossaAutocomplete = [
     keymap.of([
       {
         key: "Tab",
-        run: (view: EditorView) => acceptCompletion(view) || nextSnippetField(view),
+        run: (view: EditorView) =>
+          (hasNextSnippetField(view.state) ? acceptUnlessTyped(view) : acceptCompletion(view)) ||
+          nextSnippetField(view),
         shift: prevSnippetField,
       },
-      { key: "Enter", run: (view: EditorView) => acceptCompletion(view) || enterInHeaderBlank(view) },
+      { key: "Enter", run: (view: EditorView) => acceptUnlessTyped(view) || enterInHeaderBlank(view) },
       { key: "ArrowRight", run: arrowToBlank(1) },
       { key: "ArrowLeft", run: arrowToBlank(-1) },
       { key: "ArrowDown", run: moveCompletionSelection(true) },

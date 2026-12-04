@@ -3,6 +3,7 @@ and trace steps can point at it. Names keep the student's spelling; compare
 them with `.key` (normalized like keywords)."""
 
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from app.glossa.lexer import normalize
 
@@ -19,7 +20,8 @@ class Node:
 class Named:
     name: str
 
-    @property
+    # Cached: every use of a variable while a program runs asks for it.
+    @cached_property
     def key(self) -> str:
         return normalize(self.name)
 
@@ -154,6 +156,7 @@ class While(Stmt):
 @dataclass(kw_only=True)
 class RepeatUntil(Stmt):
     body: list[Stmt]
+    until_line: int  # ΜΕΧΡΙΣ_ΟΤΟΥ's: the condition's own line may be a later one (&)
     condition: Expr
 
 

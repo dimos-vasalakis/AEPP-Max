@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ApiError } from "@/lib/api/client";
 import { createProgram, type Program, programError, updateProgram } from "@/lib/api/programs";
 import type { Language } from "@/lib/glossa/types";
+import { hasStash, stashCode } from "@/lib/pendingSave";
 
 /**
  * The saved program an editor holds. `saved` is its code as the server last
@@ -22,6 +23,30 @@ type Files = Record<Language, ProgramFile | null>;
 type OwnedFiles = { owner: string | null | undefined; epoch: number; files: Files };
 
 const NONE: Files = { glossa: null, pseudocode: null };
+/** How long after stashing its code the page may leave without asking: a request, then a redirect. */
+const LEAVING_MS = 60_000;
+
+// The account was just deleted: its page goes without a question.
+let discarding = false;
+
+/** Reloads without asking about unsaved code: nothing of a deleted account may stay on screen. */
+export function reloadDiscarding() {
+  discarding = true;
+  window.location.reload();
+}
+
+/** The code that is in no saved program, which lib/pendingSave.ts can keep while the page is left. */
+function neverSaved(files: Files, codes: Record<Language, string>): Partial<Record<Language, string>> {
+  const langs = (Object.keys(files) as Language[]).filter(
+    (lang) => files[lang] === null && codes[lang].trim() !== "",
+  );
+  return Object.fromEntries(langs.map((lang) => [lang, codes[lang]]));
+}
+
+/** Whether an editor holds code the server doesn't have: new, or a saved program's changes. */
+export function hasUnsaved(file: ProgramFile | null, code: string): boolean {
+  return file ? code !== file.saved : code.trim() !== "";
+}
 
 /** Only a response from the current account may link a newly created program. */
 export function linkCreated(
@@ -121,13 +146,35 @@ export function useProgramFiles(
 
   const file = files[language];
 
-  // Leaving with changes the server doesn't have yet: the browser asks first.
+  // For callers that waited (a program on its way) and hold an older render's functions.
+  const latest = useRef({ files, codes });
+  useLayoutEffect(() => {
+    latest.current = { files, codes };
+  }, [files, codes]);
+
+  // Set once the never-saved code is stashed (lib/pendingSave.ts), on the way to sign in or pay.
+  const stashed = useRef<{ language: Language; save: boolean; at: number } | null>(null);
+  // The student may stay after all (checkout failed, Back from the login page): the stash
+  // then follows the code, so what comes back is never something since edited, saved or cleared.
   useEffect(() => {
-    const unsaved = (Object.keys(files) as Language[]).some(
-      (lang) => files[lang] !== null && codes[lang] !== files[lang]?.saved,
-    );
-    if (!unsaved) return;
-    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    if (stashed.current === null) return;
+    const { language, save } = stashed.current;
+    // Not if it's gone: another tab, signed in, has taken it.
+    if (!hasStash() || !stashCode({ codes: neverSaved(files, codes), language, save })) {
+      stashed.current = null;
+    }
+  }, [files, codes]);
+
+  // Leaving with code the server doesn't have yet: the browser asks first, unless it was
+  // just stashed. A saved program's changes aren't (they would come back as a new program).
+  useEffect(() => {
+    const langs = (Object.keys(files) as Language[]).filter((l) => hasUnsaved(files[l], codes[l]));
+    if (langs.length === 0) return;
+    const changed = langs.some((lang) => files[lang] !== null);
+    const onLeave = (e: BeforeUnloadEvent) => {
+      const kept = stashed.current !== null && Date.now() - stashed.current.at < LEAVING_MS;
+      if (!discarding && (changed || !kept)) e.preventDefault();
+    };
     window.addEventListener("beforeunload", onLeave);
     return () => window.removeEventListener("beforeunload", onLeave);
   }, [files, codes]);
@@ -135,7 +182,13 @@ export function useProgramFiles(
   return {
     /** The current editor's file; null while its code isn't a saved program. */
     file,
-    fileOf: (lang: Language) => files[lang],
+    /** Now, not when the caller rendered; so is unsaved(). */
+    fileOf: (lang: Language) => latest.current.files[lang],
+    /** Before signing in or paying, which leave the page: never-saved code comes back after it. */
+    stash(save = false) {
+      const kept = stashCode({ codes: neverSaved(files, codes), language, save });
+      stashed.current = kept ? { language, save, at: Date.now() } : null;
+    },
     /** Saves `lang`'s changes (Ctrl/Cmd+S, Αποθήκευση, «Ξαναδοκίμασε»); one request at a time. */
     flush(lang: Language = language) {
       const target = files[lang];
@@ -153,9 +206,9 @@ export function useProgramFiles(
      * have (the caller asks before dropping them), once a save in flight is done.
      */
     async unsaved(lang: Language = language): Promise<boolean> {
-      const target = files[lang];
+      const target = latest.current.files[lang];
       if (!target) return false;
-      const code = codes[lang];
+      const code = latest.current.codes[lang];
       if (!inflight.current.has(target.id)) return code !== target.saved;
       // A queued save starts as the one in flight ends: wait for the whole chain.
       let failed = false;

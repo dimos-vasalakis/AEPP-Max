@@ -1,11 +1,12 @@
 // Scanning a line's code: what's outside its strings and its «!» comment.
+// Words may have their accents as separate marks (\p{M}: pasted from a PDF), as in lexer.py.
 
-const WORD = /[\p{L}_][\p{L}\p{N}_]*/gu;
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const WORD = /[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
+const WORD_CHAR = /[\p{L}\p{M}\p{N}_]/u;
 const WORD_START = /[\p{L}_]/gu;
 
 /**
- * The word `text` ends with, as /[\p{L}_][\p{L}\p{N}_]*$/u would find it, in linear
+ * The word `text` ends with, as /[\p{L}_][\p{L}\p{M}\p{N}_]*$/u would find it, in linear
  * time: that regex retries from every letter of a long run (a pasted line of 20,000
  * letters took a second per keystroke).
  */

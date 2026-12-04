@@ -7,6 +7,7 @@ import type { AgentUsage } from "@/lib/api/agent";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { usePlan } from "@/lib/plan";
 import { createClient } from "@/lib/supabase/client";
+import { reloadDiscarding } from "@/lib/useProgramFiles";
 
 /**
  * Ρυθμίσεις, from the account menu: a centered dialog with today's limits first,
@@ -32,7 +33,9 @@ export function SettingsDialog({ user, onClose }: { user: User; onClose: () => v
     <dialog
       ref={dialog}
       aria-labelledby={title}
-      onClose={onClose}
+      // A second Esc gets past onCancel (the browser's close watcher): as ContactDialog, it
+      // opens again until the deletion ends.
+      onClose={() => (deleting ? dialog.current?.showModal() : onClose())}
       onCancel={(e) => deleting && e.preventDefault()}
       // The dialog itself is only hit outside the content, i.e. on the backdrop.
       onClick={(e) => e.target === e.currentTarget && !deleting && dialog.current?.close()}
@@ -252,7 +255,7 @@ function DeleteAccount({
     await createClient()
       .auth.signOut({ scope: "local" })
       .catch(() => {});
-    window.location.reload();
+    reloadDiscarding();
   }
 
   if (step === "idle") {

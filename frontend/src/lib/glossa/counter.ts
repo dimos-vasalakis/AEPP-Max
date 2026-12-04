@@ -7,6 +7,8 @@ import {
   type TransactionSpec,
 } from "@codemirror/state";
 import { DECLARATION } from "./autocase";
+import { editorLanguage } from "./editorLanguage";
+import type { Language } from "./types";
 import { normalizeWord, RESERVED } from "./vocabulary";
 import { codeWords } from "./words";
 
@@ -21,7 +23,9 @@ import { codeWords } from "./words";
 const GREEK_KEYS = "ςερτυθιοπασδφγηξκλζχψωβνμ";
 const LATIN_KEYS = "wertyuiopasdfghjklzxcvbnm";
 
-const FOR_COUNTER = /^(\s*)([\p{L}_][\p{L}\p{N}_]*)(\s+)([\p{L}_][\p{L}\p{N}_]*)/u;
+const FOR_COUNTER = /^(\s*)([\p{L}_][\p{L}\p{M}\p{N}_]*)(\s+)([\p{L}_][\p{L}\p{M}\p{N}_]*)/u;
+// The program's or algorithm's own name, at its top or end, isn't a use of a variable.
+const UNIT_NAME = /^\s*(ΠΡΟΓΡΑΜΜΑ|ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ|ΑΛΓΟΡΙΘΜΟΣ|ΤΕΛΟΣ)\s+$/;
 const UNIT_HEADERS = new Set(["ΠΡΟΓΡΑΜΜΑ", "ΣΥΝΑΡΤΗΣΗ", "ΔΙΑΔΙΚΑΣΙΑ", "ΑΛΓΟΡΙΘΜΟΣ"]);
 
 /** The Latin letter on the same key as a one-letter Greek name, or null. */
@@ -44,7 +48,7 @@ export function forCounter(line: string): { from: number; to: number; name: stri
 /** Line numbers of the program or subprogram that contains line `n`. */
 function unitAround(doc: Text, n: number): [number, number] {
   const isHeader = (k: number) => {
-    const word = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(doc.line(k).text);
+    const word = /^\s*([\p{L}_][\p{L}\p{M}\p{N}_]*)/u.exec(doc.line(k).text);
     return word !== null && UNIT_HEADERS.has(normalizeWord(word[1]));
   };
   let first = n;
@@ -68,7 +72,9 @@ function usesOf(doc: Text, first: number, last: number, name: string): { from: n
     for (const word of codeWords(line.text)) {
       if (normalizeWord(word.text) !== key) continue;
       const end = word.from + word.text.length;
-      const declared = DECLARATION.test(normalizeWord(line.text.slice(0, word.from)));
+      const before = normalizeWord(line.text.slice(0, word.from));
+      if (UNIT_NAME.test(before)) continue;
+      const declared = DECLARATION.test(before);
       const called = /^\s*\(/.test(line.text.slice(end));
       if (reserved && !declared && (word.text !== name || called)) continue;
       const from = line.from + word.from;
@@ -82,6 +88,37 @@ function usesOf(doc: Text, first: number, last: number, name: string): { from: n
 export function renameInUnit(doc: Text, n: number, name: string, to: string): ChangeSpec[] {
   const [first, last] = unitAround(doc, n);
   return usesOf(doc, first, last, name).map((use) => ({ ...use, insert: to }));
+}
+
+/** Whether ΓΛΩΣΣΑ's unit declares the name used at these places: a variable, a constant or the function itself. */
+function isDeclared(doc: Text, uses: { from: number; to: number }[]): boolean {
+  return uses.some((use) => {
+    const line = doc.lineAt(use.from);
+    const before = normalizeWord(line.text.slice(0, use.from - line.from));
+    const constant = before.trim() === "" && /^\s*=/.test(line.text.slice(use.to - line.from));
+    return constant || DECLARATION.test(before) || /^\s*ΣΥΝΑΡΤΗΣΗ\s+$/.test(before);
+  });
+}
+
+/**
+ * Whether the Latin name is another variable in the unit around line `n`, so the Greek
+ * counter there must keep its own name («x ← 0» and then «Για χ …»: one variable
+ * otherwise). Not when the Latin one is only declared, waiting for this ΓΙΑ, or is a
+ * counter already: then the Greek one was meant to be it, unless it's a variable of its own
+ * too (declared, or in ψευδογλώσσα used elsewhere).
+ */
+function isAnotherVariable(doc: Text, n: number, greek: string, latin: string, language: Language): boolean {
+  const [first, last] = unitAround(doc, n);
+  if (!usesOf(doc, first, last, latin).length) return false;
+  const uses = usesOf(doc, first, last, greek);
+  // In ΓΛΩΣΣΑ a Greek name that isn't declared can only be a typo.
+  if (language === "glossa") return isDeclared(doc, uses);
+  if (uses.length > 1) return true;
+  for (let k = first; k <= last; k++) {
+    const found = forCounter(doc.line(k).text);
+    if (found && normalizeWord(found.name) === normalizeWord(latin)) return false;
+  }
+  return true;
 }
 
 /**
@@ -155,7 +192,7 @@ function latinizeCounter(tr: Transaction): Transaction | readonly TransactionSpe
   const finished: number[] = []; // where a separator was typed right after a word
   tr.changes.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
     for (let n = doc.lineAt(fromB).number; n <= doc.lineAt(toB).number; n++) touched.add(n);
-    if (/^[^\p{L}\p{N}_]/u.test(inserted.toString())) finished.push(fromB);
+    if (/^[^\p{L}\p{M}\p{N}_]/u.test(inserted.toString())) finished.push(fromB);
   });
 
   let changes: ChangeSpec | ChangeSpec[] | null = null;
@@ -166,6 +203,8 @@ function latinizeCounter(tr: Transaction): Transaction | readonly TransactionSpe
     if (!counter || !latin) continue;
     // Wait until the counter is finished: not while the cursor is still on it.
     if (head >= line.from + counter.from && head <= line.from + counter.to) continue;
+    const language = tr.startState.facet(editorLanguage);
+    if (isAnotherVariable(doc, n, counter.name, latin, language)) continue;
     changes = renameInUnit(doc, n, counter.name, latin);
     break;
   }

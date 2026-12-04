@@ -111,14 +111,25 @@ function saveCustom(themes: CustomTheme[]) {
   notify();
 }
 
+/** The themes as they are now: another tab may have changed them since this one read them. */
+function freshCustom(): CustomTheme[] {
+  try {
+    const stored = localStorage.getItem(CUSTOM_THEMES_KEY);
+    if (stored !== null) return parseCustomThemes(JSON.parse(stored));
+  } catch {
+    // Blocked storage: this visit's themes are only in the cache.
+  }
+  return loadCustom();
+}
+
 /** Adds a custom theme, or replaces the one with the same id. */
 export function saveCustomTheme(theme: CustomTheme) {
-  const themes = loadCustom();
+  const themes = freshCustom();
   const exists = themes.some((t) => t.id === theme.id);
   saveCustom(exists ? themes.map((t) => (t.id === theme.id ? theme : t)) : [...themes, theme]);
 }
 
 export function deleteCustomTheme(id: CustomTheme["id"]) {
   if (current() === id) setTheme(DEFAULT_THEME);
-  saveCustom(loadCustom().filter((t) => t.id !== id));
+  saveCustom(freshCustom().filter((t) => t.id !== id));
 }

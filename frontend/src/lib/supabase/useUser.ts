@@ -1,6 +1,6 @@
 "use client";
 
-import type { User } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, type User } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { createClient } from "./client";
 import { supabaseConfigured } from "./config";
@@ -14,7 +14,10 @@ export function useUser(): User | null | undefined {
   useEffect(() => {
     if (!supabaseConfigured) return;
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => setUser(data.user));
+    supabase.auth.getUser().then(({ data, error }) => {
+      // Supabase unreachable doesn't mean signed out: the stored session (below) stands.
+      if (data.user || !isAuthRetryableFetchError(error)) setUser(data.user);
+    });
     const { data } = supabase.auth.onAuthStateChange((_event, session) =>
       setUser(session?.user ?? null),
     );

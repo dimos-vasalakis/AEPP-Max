@@ -27,6 +27,13 @@ type Props = {
 export function FileBar({ file, dirty, empty, onPrograms, onSave, onRename, disabled }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
+  // A failed rename is said only until there is something newer to say about the file.
+  const state = `${file?.id}:${file?.status}:${dirty}`;
+  const [lastState, setLastState] = useState(state);
+  if (state !== lastState) {
+    setLastState(state);
+    setRenameError(null);
+  }
 
   async function finishRename() {
     if (renaming === null || !file) return;

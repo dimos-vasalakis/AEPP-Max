@@ -100,6 +100,8 @@ class _UnitChecker:
                 node,
                 f"Η συνάρτηση {name} δεν δηλώνεται στις ΜΕΤΑΒΛΗΤΕΣ. Παίρνει τιμή με {name} <- ...",
             )
+        if node.key == self.checker.program.key:
+            raise _error(node, f"Το {name} είναι το όνομα του προγράμματος: δώσε άλλο όνομα.")
         if node.key in self.scope:
             raise _error(node, f"Το όνομα {name} έχει ήδη δηλωθεί.")
         if node.key in BUILTINS:
@@ -119,7 +121,7 @@ class _UnitChecker:
             and not isinstance(expr.operand.value, bool)
         ):
             return -expr.operand.value if expr.op == "-" else expr.operand.value
-        if isinstance(expr, n.Name) and (symbol := self.scope.get(expr.key)):
+        if isinstance(expr, n.Name) and (symbol := self.lookup(expr.key)):
             if symbol.kind == "constant" and symbol.value is not None:
                 return symbol.value
         raise _error(expr, "Μια σταθερά παίρνει συγκεκριμένη τιμή, π.χ. 10, 3.14 ή 'Αθήνα'.")

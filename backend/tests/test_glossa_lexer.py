@@ -103,3 +103,16 @@ def test_latin_variable_names_are_fine() -> None:
         ("operator", "<-"),
         ("identifier", "H"),
     ]
+
+
+def test_names_are_greek_or_latin() -> None:
+    assert kinds_values("Άθροισμα_2 ά ΐ µ xY") == [
+        ("identifier", word) for word in ("Άθροισμα_2", "ά", "ΐ", "µ", "xY")
+    ]
+    for source in ("x²", "½", "д", "变"):
+        with pytest.raises(GlossaError):
+            tokenize(source)
+
+
+def test_pasted_invisible_characters_are_blanks() -> None:
+    assert kinds_values("\ufeffΓΡΑΨΕ\u00a01\u200b") == [("keyword", "ΓΡΑΨΕ"), ("integer", "1")]

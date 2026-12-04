@@ -66,23 +66,26 @@ class _Checker:
     def call_shapes(self) -> None:
         """A name passed where the other side is an array is an array too, as
         when a whole array goes through to a third algorithm."""
+        # Collected once: a round per algorithm in a chain of calls, each walking all the
+        # code again, would keep a small source in the checker for half a minute.
+        passed = [
+            (caller, arg, callee, param)
+            for caller in self.everything
+            for call in _calls(caller.body)
+            if (callee := self.algorithms.get(call.key)) is not None
+            for param, arg in zip(callee.params, call.args, strict=False)
+            if isinstance(arg, n.Name)
+        ]
         changed = True
         while changed:
             changed = False
-            for caller in self.everything:
-                for call in _calls(caller.body):
-                    callee = self.algorithms.get(call.key)
-                    if callee is None:
-                        continue
-                    for param, arg in zip(callee.params, call.args, strict=False):
-                        if not isinstance(arg, n.Name):
-                            continue
-                        theirs = callee.arrays.get(param.key)
-                        ours = caller.arrays.get(arg.key)
-                        if theirs is not None:
-                            changed = self.set_shape(caller, arg, theirs) or changed
-                        elif ours is not None:
-                            changed = self.set_shape(callee, param, ours) or changed
+            for caller, arg, callee, param in passed:
+                theirs = callee.arrays.get(param.key)
+                ours = caller.arrays.get(arg.key)
+                if theirs is not None:
+                    changed = self.set_shape(caller, arg, theirs) or changed
+                elif ours is not None:
+                    changed = self.set_shape(callee, param, ours) or changed
 
     @staticmethod
     def set_shape(algorithm: n.Algorithm, ref: n.Name | n.Index, dims: int) -> bool:
@@ -122,6 +125,8 @@ class _AlgorithmChecker:
         self.statements(self.algorithm.body)
 
     def not_reserved(self, ref: n.Name | n.Index) -> None:
+        if ref.key == self.algorithm.key:
+            raise _error(ref, f"Το {ref.name} είναι το όνομα του αλγορίθμου: δώσε άλλο όνομα.")
         if ref.key in self.checker.algorithms:
             raise _error(
                 ref,

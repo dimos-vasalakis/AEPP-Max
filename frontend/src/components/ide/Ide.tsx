@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentPanel } from "@/components/agent/AgentPanel";
 import { AlgorithmsMenu } from "@/components/AlgorithmsMenu";
 import { ConfirmDialog } from "@/components/Confirm";
@@ -12,11 +12,11 @@ import { type Algorithm, algorithmProgram } from "@/lib/glossa/algorithms";
 import { partStart, screenAt, stepSummary, valuesRead } from "@/lib/glossa/trace";
 import type { TraceMark } from "@/lib/glossa/traceLine";
 import type { Language, RunResult } from "@/lib/glossa/types";
-import { stashForSignIn, takePendingSave } from "@/lib/pendingSave";
+import { takePendingSave } from "@/lib/pendingSave";
 import { titleFromCode } from "@/lib/programs";
 import { useUser } from "@/lib/supabase/useUser";
 import { useOutputHeight } from "@/lib/useOutputHeight";
-import { useProgramFiles } from "@/lib/useProgramFiles";
+import { hasUnsaved, useProgramFiles } from "@/lib/useProgramFiles";
 import { useThemeInfo } from "@/lib/useTheme";
 import { CodeEditor, type EditorActions } from "./CodeEditor";
 import { FileBar } from "./FileBar";
@@ -49,6 +49,11 @@ const UNSAVED_HERE = "Ο κώδικας που γράφεις τώρα δεν έ
 /** The question when a saved program has changes that weren't saved. */
 function lostChanges(title: string): string {
   return `Οι αλλαγές στο «${title}» δεν έχουν αποθηκευτεί και θα χαθούν. Για να τις κρατήσεις, πάτα Άκυρο και Αποθήκευση (Ctrl/Cmd+S).`;
+}
+
+/** Whether a modal dialog is on screen (Next keeps a page left behind in the document, hidden). */
+function dialogOpen(): boolean {
+  return [...document.querySelectorAll("dialog[open]")].some((d) => d.getClientRects().length > 0);
 }
 
 export function Ide() {
@@ -154,9 +159,11 @@ export function Ide() {
     );
   }
 
+  // For what runs from an older render, after waiting for a save or a program.
+  const latest = useRef({ codes, codeLocked: false });
+
   /** Shows `next`'s editor, with `code` in it if given. */
-  function showLanguage(next: Language, code = codes[next]) {
-    // By the ref: this can run from an older render, after waiting for a save.
+  function showLanguage(next: Language, code = latest.current.codes[next]) {
     const switching = next !== languageRef.current;
     languageRef.current = next;
     codeRef.current = code;
@@ -291,7 +298,7 @@ export function Ide() {
           target === document.body ||
           target === nextButton.current ||
           target?.closest(".cm-content") != null; // not its search or go-to-line panel
-        if (free && !document.querySelector("dialog[open]") && ask === null && !askSwitch) {
+        if (free && !dialogOpen()) {
           e.preventDefault();
           if (!e.repeat) nextStep();
           return;
@@ -300,11 +307,12 @@ export function Ide() {
       if (!isRun && !isTrace && !isSave && !isTidy) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.repeat) return;
+      // Not behind an open dialog: it would change or run what the student can't see.
+      if (e.repeat || dialogOpen()) return;
       if (isTidy) {
         if (!agentWriting && !stepping) tidy();
       } else if (isSave) {
-        if (dialog === null && ask === null && !askSwitch && !agentWriting) save();
+        if (!agentWriting) save();
       } else if (isRun && modEnter && applyProposal.current && sideTab === "agent") {
         // Only while the proposal is in sight: on Μεταβλητές, Ctrl/Cmd+Enter runs.
         applyProposal.current();
@@ -361,9 +369,7 @@ export function Ide() {
   // Not during a slow run's playback: the run is already back, and it can last minutes.
   const codeLocked =
     agentWriting || run.kind === "running" || (run.kind === "done" && run.pending === true);
-  // For replaceCode, which waits for a save while the page stays usable.
-  const latest = useRef({ codes, codeLocked });
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = { codes, codeLocked };
   });
 
@@ -438,13 +444,14 @@ export function Ide() {
     return null;
   }
 
-  async function openProgram(id: string): Promise<string | null> {
+  async function openProgram(id: string, cancelled: () => boolean): Promise<string | null> {
     let program: Program;
     try {
       program = await getProgram(id);
     } catch (err) {
       return programError(err);
     }
+    if (cancelled()) return null;
     const lang = program.language;
     if (files.fileOf(lang)?.id === program.id) {
       // Already open: the editor may hold newer code than the server.
@@ -456,6 +463,7 @@ export function Ide() {
       program.title,
       (message) => setAsk({ kind: "open", program, message }),
       () => load(program),
+      cancelled,
     );
   }
 
@@ -509,8 +517,8 @@ export function Ide() {
     }
   }
 
-  // Code stashed before signing in to save it (lib/pendingSave.ts) comes back once
-  // the session is known, and a signed-in student is asked its name straight away.
+  // Code stashed before signing in or paying (lib/pendingSave.ts) comes back once the
+  // session is known; a signed-in student who was saving it is asked its name straight away.
   // Signed out (back from /login without signing in), it comes back but stays
   // stashed, for the magic link's tab; signing in here then takes it.
   const restored = useRef<"no" | "kept" | "taken">("no");
@@ -524,24 +532,32 @@ export function Ide() {
       // except the same code restored while signed out; it then stays stashed for the next visit.
       const pending = takePendingSave(
         Date.now(),
-        (p) =>
-          languageRef.current !== p.language ||
-          !codeRef.current.trim() ||
-          codeRef.current === p.code,
+        (lang, stashed) => {
+          const now = lang === languageRef.current ? codeRef.current : latest.current.codes[lang];
+          return !now.trim() || now === stashed;
+        },
         !user,
       );
       if (!pending) return;
-      setCodes((all) => ({ ...all, [pending.language]: pending.code }));
-      languageRef.current = pending.language;
-      codeRef.current = pending.code;
-      setLanguage(pending.language);
-      if (user) setDialog("save");
+      setCodes((all) => ({ ...all, ...pending.codes }));
+      // The editor they were on, if its code is back.
+      if (pending.codes[pending.language] !== undefined) languageRef.current = pending.language;
+      codeRef.current = pending.codes[languageRef.current] ?? codeRef.current;
+      setLanguage(languageRef.current);
+      if (user && pending.save) setDialog("save");
     }, 0);
     return () => clearTimeout(timer);
   }, [user]);
 
   return (
-    <div className="flex min-h-dvh flex-col lg:h-dvh">
+    <div
+      className="flex min-h-dvh flex-col lg:h-dvh"
+      // Any way to sign in or pay (navbar, agent panel, dialogs) leaves the page: keep code saved nowhere.
+      onClickCapture={(e) => {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest('a[href^="/login"], [data-leaves-page]')) files.stash();
+      }}
+    >
       <Navbar
         tools={
           <AlgorithmsMenu onOpen={openAlgorithm} openDisabled={codeLocked} language={language} />
@@ -739,7 +755,7 @@ export function Ide() {
           onNew={() => void newPage()}
           onRenamed={files.renamed}
           onDeleted={files.deleted}
-          onSignIn={() => stashForSignIn({ language, code })}
+          onSignIn={() => files.stash(true)}
           onClose={() => setDialog(null)}
         />
       )}
@@ -749,7 +765,7 @@ export function Ide() {
           language={language}
           suggested={titleFromCode(code, language)}
           onSave={files.saveAs}
-          onSignIn={() => stashForSignIn({ language, code })}
+          onSignIn={() => files.stash(true)}
           onClose={() => setDialog(null)}
         />
       )}
@@ -851,7 +867,7 @@ export function Ide() {
       {/* Τροποποιημένο: a linked program's unsaved changes, or new code not saved yet. */}
       <StatusBar
         run={shownRun}
-        modified={files.file ? code !== files.file.saved : code.trim() !== ""}
+        modified={hasUnsaved(files.file, code)}
         playing={playing}
       />
     </div>

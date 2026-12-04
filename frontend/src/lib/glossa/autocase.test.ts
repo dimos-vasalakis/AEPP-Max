@@ -131,3 +131,25 @@ describe("ψευδογλώσσα's symbols", () => {
     expect(symbolFix("x <=", 4, "glossa")).toBeNull();
   });
 });
+
+describe("where only a name fits", () => {
+  it("a Latin word that spells a keyword is a name", () => {
+    for (const line of ["ΔΙΑΔΙΚΑΣΙΑ Δ(apo", "ΔΙΑΔΙΚΑΣΙΑ Δ(apo, mexri", "ΠΡΟΓΡΑΜΜΑ logiki", "ΔΙΑΒΑΣΕ oso"]) {
+      expect(keywordFix(line, line.length), line).toBeNull();
+    }
+    const data = "Δεδομένα // apo";
+    expect(keywordFix(data, data.length, "pseudocode")).toBeNull();
+    // A function's type is not a name, nor is the line's first word.
+    expect(keywordFix("ΣΥΝΑΡΤΗΣΗ Φ(α): akeraia", 23)?.insert).toBe("ΑΚΕΡΑΙΑ");
+    expect(keywordFix("diavase", 7)?.insert).toBe("ΔΙΑΒΑΣΕ");
+  });
+});
+
+it("«<--» is an arrow and a minus, not the dashes' arrow", () => {
+  expect(type("x <--", " ")).toBe("x <-- ");
+  expect(type("x --", " ")).toBe("x <- ");
+});
+
+it("reads accents written as separate marks as part of the word", () => {
+  expect(type("τέλος_αν".normalize("NFD"), " ")).toBe("ΤΕΛΟΣ_ΑΝ ");
+});

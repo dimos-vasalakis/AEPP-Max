@@ -20,6 +20,7 @@ TokenKind = Literal[
     "punct",  # ( ) [ ] , : .. and, in ψευδογλώσσα, //
     "newline",  # statements end at line ends
     "eof",
+    "error",  # last, instead of eof: what `scan` couldn't read
 ]
 
 
@@ -66,7 +67,12 @@ _PUNCT = ("(", ")", "[", "]", ",", ":", "..")
 _MATH_SYMBOLS = {"≤": "<=", "≥": ">=", "≠": "<>"}
 
 _NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
-_WORD = re.compile(r"[^\W\d_][\ẁ-ͯ]*")
+# Names: Greek and Latin letters (accented ones too, also as separate marks), then digits
+# and _. Not \w, which is every alphabet's letters, and x² or ½.
+_LETTERS = "A-Za-zµ" + "".join(
+    c for c in map(chr, (*range(0x370, 0x400), *range(0x1F00, 0x2000))) if c.isalpha()
+)
+_WORD = re.compile(f"[{_LETTERS}][{_LETTERS}0-9_\u0300-\u036f]*")
 # Same line breaks as CodeMirror, so line numbers match the editor.
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
@@ -105,10 +111,21 @@ def normalize(word: str) -> str:
 
 
 def tokenize(source: str, language: Language = "glossa") -> list[Token]:
+    """`scan`, raising its error."""
+    tokens, error = scan(source, language)
+    if error is not None:
+        raise error
+    return tokens
+
+
+def scan(source: str, language: Language = "glossa") -> tuple[list[Token], GlossaError | None]:
     """Split ΓΛΩΣΣΑ (or ψευδογλώσσα) source into tokens (rules in docs/glossa.md).
 
     Keywords and word operators match regardless of case and accents and are
     emitted normalized. A line starting with `&` continues the previous one.
+
+    At something it can't read it stops with an "error" token and the error, which
+    the parser raises on reaching that token: a mistake before it is reported first.
     """
     vocabulary = _VOCABULARIES[language]
     tokens: list[Token] = []
@@ -121,18 +138,23 @@ def tokenize(source: str, language: Language = "glossa") -> list[Token]:
                 tokens.pop()
             pos = len(text) - len(stripped) + 1
         while pos < len(text):
-            pos = _scan(text, pos, line, tokens, vocabulary)
+            try:
+                pos = _scan(text, pos, line, tokens, vocabulary)
+            except GlossaError as error:
+                tokens.append(Token("error", "", line, pos + 1, pos + 2))
+                return tokens, error
         tokens.append(Token("newline", "", line, len(text) + 1, len(text) + 1))
     last = tokens[-1]
     tokens.append(Token("eof", "", last.line, last.column, last.column))
-    return tokens
+    return tokens, None
 
 
 def _scan(text: str, pos: int, line: int, tokens: list[Token], vocabulary: _Vocabulary) -> int:
     """Append the token starting at `pos` and return the position after it."""
     ch = text[pos]
     col = pos + 1
-    if ch in " \t":
+    # Also what code pasted from a page or a PDF brings along, invisible in the editor.
+    if ch.isspace() or ch in "\ufeff\u200b":
         return pos + 1
     if ch == "!":
         return len(text)

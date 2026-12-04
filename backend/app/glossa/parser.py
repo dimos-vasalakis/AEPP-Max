@@ -34,12 +34,13 @@ BLOCK_END = frozenset(
 )  # fmt: skip
 
 
-def parse(tokens: list[Token]) -> n.Program:
+def parse(tokens: list[Token], error: GlossaError | None = None) -> n.Program:
     """Build the AST, then run the static checks (app/glossa/checker.py).
 
-    Raises GlossaError(kind="syntax") at the first problem.
+    Raises GlossaError(kind="syntax") at the first problem. `error` is the lexer's
+    (lexer.scan), raised where its token stands.
     """
-    program = _Parser(tokens).program()
+    program = _Parser(tokens, error).program()
     check_program(program)
     return program
 
@@ -71,8 +72,9 @@ class _Parser:
     BLOCK_END = BLOCK_END
     LANGUAGE = "της ΓΛΩΣΣΑΣ"  # "... είναι δεσμευμένη λέξη της ΓΛΩΣΣΑΣ"
 
-    def __init__(self, tokens: list[Token]):
+    def __init__(self, tokens: list[Token], error: GlossaError | None = None):
         self.tokens = tokens
+        self.error = error
         self.pos = 0
 
     def spell(self, keyword: str) -> str:
@@ -83,7 +85,11 @@ class _Parser:
 
     @property
     def tok(self) -> Token:
-        return self.tokens[self.pos]
+        token = self.tokens[self.pos]
+        if token.kind == "error":
+            assert self.error is not None
+            raise self.error
+        return token
 
     def peek(self, offset: int = 1) -> Token:
         return self.tokens[min(self.pos + offset, len(self.tokens) - 1)]
@@ -492,8 +498,10 @@ class _Parser:
         opener = self.advance()
         self.end_of_line()
         body = self.block()
-        self.close(opener, "ΜΕΧΡΙΣ_ΟΤΟΥ")
-        return n.RepeatUntil(**self.pos_of(opener), body=body, condition=self.condition())
+        until = self.close(opener, "ΜΕΧΡΙΣ_ΟΤΟΥ")
+        return n.RepeatUntil(
+            **self.pos_of(opener), body=body, until_line=until.line, condition=self.condition()
+        )
 
     def for_(self) -> n.For:
         opener = self.advance()

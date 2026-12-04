@@ -133,17 +133,12 @@ class _AlgorithmMachine(_Machine):
         if isinstance(stmt, n.Swap):
             self.tick(stmt, frame)
             # Both places first: in «Αντιμετάθεσε i, Π[i]» the element is Π[i] for i's old value.
-            places = [
-                (ref, self.position(ref, frame) if isinstance(ref, n.Index) else None)
-                for ref in (stmt.first, stmt.second)
-            ]
-            first = self.eval(stmt.first, frame)
-            second = self.eval(stmt.second, frame)
-            for (ref, at), value in zip(places, (second, first), strict=True):
-                if at is None:
-                    self.store(ref, value, frame)
-                else:
-                    self.put(frame, ref, at, value)  # type: ignore[arg-type]
+            at_first = self.locate(stmt.first, frame)
+            at_second = self.locate(stmt.second, frame)
+            first = self.value_at(stmt.first, at_first, frame)
+            second = self.value_at(stmt.second, at_second, frame)
+            self.store(stmt.first, second, frame, at_first)
+            self.store(stmt.second, first, frame, at_second)
             return
         super().statement(stmt, frame)
 
@@ -175,13 +170,13 @@ class _AlgorithmMachine(_Machine):
             # The checker matched the arguments: the Δεδομένα, then (after Κάλεσε only)
             # the Αποτελέσματα.
             for i, (param, arg) in enumerate(zip(sub.params, args, strict=False)):
+                # Once, for both ways: the index may be a call that reads a value.
+                at = self.position(arg, caller) if isinstance(arg, n.Index) else None
                 if i < len(sub.data):
-                    copied += self.pass_in(param, arg, frame, caller)
+                    copied += self.pass_in(param, arg, at, frame, caller, in_expression)
                 if not in_expression and sub.is_result(param.key):
-                    if isinstance(arg, n.Name):
-                        back.append(_Back(param, arg))
-                    elif isinstance(arg, n.Index):
-                        back.append(_Back(param, arg, self.position(arg, caller)))
+                    if isinstance(arg, n.Name | n.Index):
+                        back.append(_Back(param, arg, at))
             self.run_body(sub, frame)
         finally:
             self.copied_cells -= copied
@@ -200,10 +195,18 @@ class _AlgorithmMachine(_Machine):
             self.give_back(target, frame, caller)
         return None
 
-    def pass_in(self, param: n.Name, arg: n.Expr, frame: _Frame, caller: _Frame) -> int:
-        """A Δεδομένο gets the argument's value; an array goes in as a copy. A
-        variable (or element) with no value yet goes in without one. Returns the
-        number of array cells copied."""
+    def pass_in(
+        self,
+        param: n.Name,
+        arg: n.Expr,
+        at: Position | None,
+        frame: _Frame,
+        caller: _Frame,
+        in_expression: bool,
+    ) -> int:
+        """A Δεδομένο gets the argument's value; an array goes in as a copy. After Κάλεσε
+        a variable (or element) with no value yet goes in without one: it may be getting
+        it there. `at`: the element's position. Returns the number of array cells copied."""
         value: Value
         if isinstance(arg, n.Name):
             slot = caller.values.get(arg.key, UNSET)
@@ -221,14 +224,16 @@ class _AlgorithmMachine(_Machine):
                 frame.copied[param.name] = slot.name
                 return size
             if slot is UNSET:
+                if in_expression and arg.key not in caller.unit.arrays:
+                    self.eval(arg, caller)  # its error
                 return 0
             value = slot  # type: ignore[assignment]
         elif isinstance(arg, n.Index):
+            assert at is not None
             grid = caller.values.get(arg.key)
-            at = self.position(arg, caller)
-            if not isinstance(grid, _Grid) or at not in grid.cells:
+            if not in_expression and not (isinstance(grid, _Grid) and at in grid.cells):
                 return 0
-            value = grid.cells[at]
+            value = self.value_at(arg, at, caller)
         else:
             value = self.eval(arg, caller)
         frame.values[param.key] = value
@@ -247,12 +252,13 @@ class _AlgorithmMachine(_Machine):
                 return  # unchanged: nothing for the trace
             self.put(caller, arg, target.at, value)  # type: ignore[arg-type]
         elif isinstance(value, _Grid):
-            old = caller.values.get(arg.key)
-            grid = _Grid(old.name if isinstance(old, _Grid) else arg.name, dict(value.cells))
-            caller.values[arg.key] = grid  # type: ignore[assignment]
-            for at, cell in grid.cells.items():
-                if not (isinstance(old, _Grid) and old.cells.get(at) == cell):
-                    self.note(grid.label(at), cell)
+            # Element by element, as for a variable: one it never set keeps the caller's value.
+            grid = caller.values.get(arg.key)
+            if not isinstance(grid, _Grid):
+                grid = caller.values[arg.key] = _Grid(arg.name)  # type: ignore[assignment]
+            for at, cell in value.cells.items():
+                if not same_value(grid.cells.get(at), cell):
+                    self.put(caller, arg, at, cell)
         elif not same_value(caller.values.get(arg.key), value):  # type: ignore[arg-type]
             self.store(arg, value, caller)  # type: ignore[arg-type]
 
@@ -279,7 +285,7 @@ class _AlgorithmMachine(_Machine):
             at.append(index)
         return tuple(at)  # type: ignore[arg-type]
 
-    def put(self, frame: _Frame, ref: n.Index, at: Position, value: Value) -> None:
+    def put(self, frame: _Frame, ref: n.Target, at: Position, value: Value) -> None:
         """Set an element, making the array on its first one."""
         grid = frame.values.get(ref.key)
         if not isinstance(grid, _Grid):
@@ -290,9 +296,14 @@ class _AlgorithmMachine(_Machine):
         grid.cells[at] = value
         self.note(grid.label(at), value)
 
-    def store(self, target: n.Target, value: Value, frame: _Frame) -> None:
+    def locate(self, target: n.Target, frame: _Frame) -> Position | None:
+        return self.position(target, frame) if isinstance(target, n.Index) else None
+
+    def store(
+        self, target: n.Target, value: Value, frame: _Frame, at: Position | None = None
+    ) -> None:
         if isinstance(target, n.Index):
-            self.put(frame, target, self.position(target, frame), value)
+            self.put(frame, target, at or self.position(target, frame), value)
             return
         frame.values[target.key] = value
         self.note(frame.names.setdefault(target.key, target.name), value)
@@ -305,9 +316,14 @@ class _AlgorithmMachine(_Machine):
             assert not isinstance(value, _Grid)  # the checker allows whole arrays only as arguments
             return value  # type: ignore[return-value]
         if isinstance(expr, n.Index):
-            at = self.position(expr, frame)
-            grid = frame.values.get(expr.key)
-            if not isinstance(grid, _Grid) or at not in grid.cells:
-                raise _error(expr, f"Το στοιχείο {_label(expr.name, at)} δεν έχει πάρει τιμή.")
-            return grid.cells[at]
+            return self.value_at(expr, self.position(expr, frame), frame)
         return super().eval(expr, frame)
+
+    def value_at(self, ref: n.Target, at: Position | None, frame: _Frame) -> Value:
+        """The value of `ref`, whose position (an element's) is already known."""
+        if at is None:
+            return self.eval(ref, frame)
+        grid = frame.values.get(ref.key)
+        if not isinstance(grid, _Grid) or at not in grid.cells:
+            raise _error(ref, f"Το στοιχείο {_label(ref.name, at)} δεν έχει πάρει τιμή.")
+        return grid.cells[at]

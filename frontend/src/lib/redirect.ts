@@ -44,5 +44,9 @@ export function authLinkError(fragmentOrQuery: string): string | null {
   if (code === "otp_expired") {
     return "Ο σύνδεσμος έληξε ή έχει ήδη χρησιμοποιηθεί. Ζήτησε νέο σύνδεσμο.";
   }
+  // «Άκυρο» on Google's page: there was no link.
+  if (params.get("error") === "access_denied" && (!code || code === "access_denied")) {
+    return "Η σύνδεση ακυρώθηκε. Δοκίμασε ξανά.";
+  }
   return "Ο σύνδεσμος δεν ήταν έγκυρος. Ζήτησε νέο σύνδεσμο.";
 }

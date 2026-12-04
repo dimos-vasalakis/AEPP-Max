@@ -131,7 +131,12 @@ function frozenLines(lines: string[], language: Language): Set<number> {
   if (language !== "pseudocode") return frozen;
   const tokens = lines.map((line) => tokenize(line, language)?.tokens ?? null);
   const key = (token: Token) => (token.kind === "word" ? normalizeWord(token.text) : null);
-  const continued = (i: number) => i + 1 < lines.length && lines[i + 1].replace(LEADING, "").startsWith("&");
+  // A «&» continues its statement across blank lines and comments too (lexer.py).
+  const continued = (i: number) => {
+    let next = i + 1;
+    while (next < lines.length && /^(!|$)/.test(lines[next].replace(LEADING, ""))) next++;
+    return next < lines.length && lines[next].replace(LEADING, "").startsWith("&");
+  };
   const oneLineIf = (i: number) => {
     const line = tokens[i];
     if (!line?.some((t) => key(t) === "ΑΝ")) return false;

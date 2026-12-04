@@ -18,12 +18,15 @@ async def require_programs(db: DbSession) -> None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Programs need migration 0004")
 
 
-async def owned_program(db: DbSession, user: CurrentUser, program_id: uuid.UUID) -> Program:
+async def owned_program(
+    db: DbSession, user: CurrentUser, program_id: uuid.UUID, *, lock: bool = False
+) -> Program:
+    """`lock` the row to change it: one deleted meanwhile (another tab) is then a 404,
+    not an UPDATE or DELETE that finds nothing."""
     await require_programs(db)
     # The app connects as postgres (RLS bypassed): always filter by user_id.
-    program = await db.scalar(
-        select(Program).where(Program.id == program_id, Program.user_id == user.id)
-    )
+    query = select(Program).where(Program.id == program_id, Program.user_id == user.id)
+    program = await db.scalar(query.with_for_update() if lock else query)
     if program is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Program not found")
     return program
@@ -69,17 +72,19 @@ async def get_program(program_id: uuid.UUID, user: CurrentUserDep, db: DbSession
 async def update_program(
     program_id: uuid.UUID, body: ProgramUpdate, user: CurrentUserDep, db: DbSession
 ) -> Program:
-    program = await owned_program(db, user, program_id)
+    program = await owned_program(db, user, program_id, lock=True)
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(program, field, value)
     program.updated_at = func.now()
-    await db.commit()
+    # Read back before the commit, while the row is still locked.
+    await db.flush()
     await db.refresh(program)
+    await db.commit()
     return program
 
 
 @router.delete("/{program_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_program(program_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
-    await db.delete(await owned_program(db, user, program_id))
+    await db.delete(await owned_program(db, user, program_id, lock=True))
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -264,9 +264,10 @@ export function TracePanel({ run, step, onStep, stale, onInput, end }: Props) {
                 >
                   <td className="trace-td text-right text-xs tabular-nums text-muted">{i + 1}</td>
                   <td className="trace-td text-right tabular-nums text-muted">{s.line}</td>
+                  {/* The current row shows a long line whole. Not in a title: Sentry's click
+                      breadcrumbs quote that attribute, and code must never reach it. */}
                   <td
-                    className="trace-td max-w-[18rem] truncate text-muted"
-                    title={sourceLine(run.code, s.line)}
+                    className={`trace-td max-w-[18rem] text-muted ${isCurrent ? "whitespace-normal! break-words" : "truncate"}`}
                   >
                     {inCall && <span className="mr-1 text-xs text-purple">{s.scope} ›</span>}
                     {sourceLine(run.code, s.line)}
@@ -297,7 +298,7 @@ export function TracePanel({ run, step, onStep, stale, onInput, end }: Props) {
                     </td>
                   )}
                   {hasOutput && (
-                    <td className="trace-td border-l whitespace-pre font-semibold text-text">
+                    <td className="trace-td border-l whitespace-pre! font-semibold text-text">
                       {s.output.join("\n")}
                     </td>
                   )}
@@ -321,8 +322,8 @@ export function TracePanel({ run, step, onStep, stale, onInput, end }: Props) {
             <>
               {run.result.trace_truncated && (
                 <p className="mb-2 text-xs text-warn">
-                  Ο πίνακας δείχνει τα πρώτα {trace.length} βήματα· το πρόγραμμα συνέχισε μέχρι το
-                  τέλος του ({run.result.steps} βήματα).
+                  Ο πίνακας δείχνει τα πρώτα {trace.length} βήματα· το πρόγραμμα συνέχισε χωρίς να
+                  φαίνεται, μέχρι το βήμα {run.result.steps}.
                 </p>
               )}
               <RunEnd run={run} onInput={onInput} end={end} />

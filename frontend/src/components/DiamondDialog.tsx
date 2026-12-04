@@ -84,6 +84,13 @@ export function DiamondDialog({ opening, onClose }: { opening: DiamondOpening; o
     };
   }, [activation, userId]);
 
+  // Back from Stripe with the browser's Back, the page returns as it was left: mid-redirect.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => e.persisted && setBusy(false);
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   async function go(path: "/billing/checkout" | "/billing/portal") {
     setBusy(true);
     setError(null);
@@ -170,6 +177,7 @@ export function DiamondDialog({ opening, onClose }: { opening: DiamondOpening; o
           ) : diamond ? (
             <button
               type="button"
+              data-leaves-page // Ide keeps code saved nowhere
               onClick={() => go("/billing/portal")}
               disabled={busy}
               className="w-full rounded-md bg-panel-2 px-3 py-2 font-medium hover:text-text disabled:opacity-50"
@@ -179,6 +187,7 @@ export function DiamondDialog({ opening, onClose }: { opening: DiamondOpening; o
           ) : (
             <button
               type="button"
+              data-leaves-page
               onClick={() => go("/billing/checkout")}
               disabled={busy || !plan.can_buy || activation === "waiting"}
               className="w-full rounded-md btn-primary bg-accent px-3 py-2 font-semibold text-on-accent hover:brightness-110 disabled:opacity-50"

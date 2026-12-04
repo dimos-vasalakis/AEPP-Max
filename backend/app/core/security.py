@@ -54,6 +54,12 @@ async def get_current_user(
     try:
         # PyJWKClient fetches the JWKS over blocking HTTP (then caches it).
         claims = await asyncio.to_thread(_decode, creds.credentials)
+    except jwt.PyJWKClientConnectionError as exc:
+        # Supabase is unreachable: says nothing about the token, so not a 401, which
+        # would tell the student to sign in again.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Can't verify the sign-in right now"
+        ) from exc
     except jwt.PyJWTError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token") from exc
     return CurrentUser(id=claims["sub"], email=claims.get("email"))

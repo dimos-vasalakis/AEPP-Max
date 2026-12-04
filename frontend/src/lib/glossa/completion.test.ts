@@ -14,6 +14,7 @@ import {
   namesIn,
   type Place,
   placeOf,
+  typedInFull,
 } from "./completion";
 import { glossaAutocase } from "./autocase";
 import { glossaCounter } from "./counter";
@@ -308,5 +309,44 @@ describe("arrow keys in a block's blanks", () => {
     type(editor, "ab");
     editor.dispatch(editor.state.update({ selection: { anchor: "ΓΙΑ a".length } }));
     expect(arrowToBlank(1)(editor as never)).toBe(false);
+  });
+});
+
+describe("typedInFull", () => {
+  /** Whether the last word of `text` is. */
+  const full = (text: string, language: "glossa" | "pseudocode" = "glossa") => {
+    const word = /[^\s(,]*$/.exec(text)![0];
+    return typedInFull(text, text.length - word.length, word, language);
+  };
+
+  it("keeps a finished word instead of a longer suggestion", () => {
+    expect(full("ΑΝ x > 0 ΤΟΤΕ\nαλλιως")).toBe(true);
+    expect(full("Αλγόριθμος Α\nτελος", "pseudocode")).toBe(true);
+    const declared = "ΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: α, αθ, ν, νέο\nΑΡΧΗ\n";
+    for (const line of ["i <- α", "ΔΙΑΒΑΣΕ α", "ΓΙΑ i ΑΠΟ 1 ΜΕΧΡΙ ν", "ΓΡΑΨΕ 1, Α"]) {
+      expect(full(declared + line), line).toBe(true);
+    }
+  });
+
+  it("takes one letter for a new name where one may go", () => {
+    expect(full("x <- ilikia\nΓΙΑ i")).toBe(true);
+    expect(full("x <- μάζα\n  ΑΚΕΡΑΙΕΣ: μ")).toBe(true);
+    expect(full("μάζα ← 1\nΔιάβασε μ", "pseudocode")).toBe(true);
+  });
+
+  it("doesn't where the name must already be there", () => {
+    const code = "Αλγόριθμος Α\nμάζα ← 1\nΚάλεσε Ταξινόμηση(μάζα)\n";
+    for (const line of ["Κάλεσε τ", "Αντιμετάθεσε μ", "Αποτελέσματα // μ", "Αν 1 = 1 τότε Κάλεσε τ"]) {
+      expect(full(code + line, "pseudocode"), line).toBe(false);
+    }
+    expect(full(`${code}Αν 1 = 1 τότε Διάβασε μ`, "pseudocode")).toBe(true);
+  });
+
+  it("still completes the start of a word", () => {
+    for (const text of ["γ", "αλλ", "μεχρι", "τελος", "ΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: γ, μάζα\nΑΡΧΗ\nγ"]) {
+      expect(full(text), text).toBe(false);
+    }
+    expect(full("ΑΚΕΡΑΙΕΣ: μάζα\nΔΙΑΒΑΣΕ μ")).toBe(false);
+    expect(full("ΑΚΕΡΑΙΕΣ: μάζα\nx <- μα")).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Program } from "@/lib/api/programs";
-import { linkCreated } from "./useProgramFiles";
+import { hasUnsaved, linkCreated } from "./useProgramFiles";
 
 const oldProgram: Program = {
   id: "old-program",
@@ -48,4 +48,12 @@ describe("a save response after an account switch", () => {
       status: "saved",
     });
   });
+});
+
+it("new code counts as unsaved, not only a saved program's changes", () => {
+  const file = { id: "1", title: "Α", saved: "ΓΡΑΨΕ 1", status: "saved" } as const;
+  expect(hasUnsaved(null, "ΓΡΑΨΕ 1")).toBe(true);
+  expect(hasUnsaved(null, " \n")).toBe(false);
+  expect(hasUnsaved(file, "ΓΡΑΨΕ 1")).toBe(false);
+  expect(hasUnsaved(file, "")).toBe(true);
 });

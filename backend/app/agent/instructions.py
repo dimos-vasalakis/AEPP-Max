@@ -205,7 +205,8 @@ def instructions(ctx: RunContextWrapper[AgentContext], _: Agent[AgentContext]) -
         mode = AGENT.format(applies=APPROVAL if ctx.context.approve else DIRECT)
         if ctx.context.language == "glossa":
             mode += "\n" + EXAMPLE
-    code = ctx.context.code.strip() or "(κενός)"
+    # Leading blank lines stay: the line numbers must match the editor's and run_program's.
+    code = ctx.context.code.rstrip() or "(κενός)"
     # write_code sets `code` to its edit, which with approval is only a proposal yet.
     # `writes`, not `edits`: stream.py empties `edits` once it has sent them.
     if ctx.context.approve and ctx.context.writes:

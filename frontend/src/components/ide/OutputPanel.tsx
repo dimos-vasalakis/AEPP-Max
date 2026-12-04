@@ -172,7 +172,11 @@ export function OutputPanel({
         )}
         <span className="ml-auto flex items-center gap-3 text-muted">
           {/* The table counts its own rows (a call adds some), so only the screen shows this. */}
-          {run.kind === "done" && !showTrace && !playing && <span>{run.result.steps} βήματα</span>}
+          {run.kind === "done" && !showTrace && !playing && (
+            <span>
+              {run.result.steps} {run.result.steps === 1 ? "βήμα" : "βήματα"}
+            </span>
+          )}
           {run.kind === "done" && !showTrace && run.result.output.length > 0 && (
             <button type="button" onClick={copy} className="hover:text-text">
               {copied ? "✓ Αντιγράφηκε" : "Αντιγραφή"}

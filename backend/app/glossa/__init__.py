@@ -9,7 +9,7 @@ from app.glossa.algorithm_interpreter import execute_algorithms
 from app.glossa.algorithm_parser import parse_algorithms
 from app.glossa.errors import GlossaError
 from app.glossa.interpreter import execute
-from app.glossa.lexer import Language, tokenize
+from app.glossa.lexer import Language, scan
 from app.glossa.nodes import Algorithm, Program
 from app.glossa.parser import parse
 from app.glossa.result import MAX_INPUTS, ErrorInfo, RunLimits, RunResult, RunStatus, TraceStep
@@ -36,8 +36,8 @@ _TOO_DEEP = ErrorInfo(
 def compile_source(source: str, language: Language = "glossa") -> Program | Algorithm | ErrorInfo:
     """The checked AST, or the first syntax or static error."""
     try:
-        tokens = tokenize(source, language)
-        return parse(tokens) if language == "glossa" else parse_algorithms(tokens)
+        tokens, error = scan(source, language)
+        return parse(tokens, error) if language == "glossa" else parse_algorithms(tokens, error)
     except GlossaError as exc:
         return exc.info()
     except RecursionError:

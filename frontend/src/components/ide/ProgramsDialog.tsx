@@ -26,8 +26,11 @@ type Props = {
   signedIn: boolean | undefined;
   /** The program in the current editor, marked «ανοιχτό». */
   currentId: string | null;
-  /** Opens a program; resolves to an error message, or null once it is open. */
-  onOpen: (id: string) => Promise<string | null>;
+  /**
+   * Opens a program; resolves to an error message, or null once it is open. `cancelled`
+   * says the dialog was closed meanwhile: the student gave up on it.
+   */
+  onOpen: (id: string, cancelled: () => boolean) => Promise<string | null>;
   /** «Νέο»: a blank editor. */
   onNew: () => void;
   onRenamed: (id: string, title: string) => void;
@@ -68,10 +71,15 @@ export function ProgramsDialog({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const closed = useRef(false);
   // As SettingsDialog: showModal() centers it, traps focus and dims the page.
   useEffect(() => {
     const el = dialog.current;
     if (el && !el.open) el.showModal();
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -108,7 +116,8 @@ export function ProgramsDialog({
   async function open(id: string) {
     setBusy(id);
     setError(null);
-    const failed = await onOpen(id);
+    const failed = await onOpen(id, () => closed.current);
+    if (closed.current) return;
     setBusy(null);
     if (failed) setError(failed);
     else close();
@@ -366,8 +375,8 @@ function Row(props: RowProps) {
         </button>
       )}
       {renaming === null && (
-        // Always visible on touch screens; on hover (or focus) elsewhere.
-        <div className="flex shrink-0 items-center opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 sm:opacity-0">
+        // Always visible on touch screens, tablets too; on hover (or focus) elsewhere.
+        <div className="flex shrink-0 items-center opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0">
           <RowButton label="Μετονομασία" onClick={props.onStartRename} disabled={locked}>
             <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />
           </RowButton>

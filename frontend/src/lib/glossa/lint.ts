@@ -5,16 +5,16 @@ import { apiFetch } from "@/lib/api/client";
 import { editorLanguage } from "./editorLanguage";
 import type { ErrorInfo } from "./types";
 
-/**
- * Where to draw an error. Columns come from the backend's lexer (1-based code
- * points); for Greek text that equals CodeMirror's UTF-16 offsets.
- */
+/** Where to draw an error. The backend's columns are 1-based code points, CodeMirror's
+ * offsets UTF-16: an emoji before the error is one of the first, two of the second. */
 export function toDiagnostic(doc: Text, error: ErrorInfo): Diagnostic | null {
   if (error.line === null || error.line < 1) return null;
   const line = doc.line(Math.min(error.line, doc.lines));
   const clamp = (pos: number) => Math.max(line.from, Math.min(pos, line.to));
-  let from = clamp(line.from + (error.column ?? 1) - 1);
-  let to = clamp(line.from + (error.end_column ?? error.column ?? 1) - 1);
+  const points = [...line.text];
+  const offset = (column: number) => clamp(line.from + points.slice(0, column - 1).join("").length);
+  let from = offset(error.column ?? 1);
+  let to = offset(error.end_column ?? error.column ?? 1);
   if (to <= from) {
     // The error points at the end of the line (e.g. a missing ΤΟΤΕ): mark the line's text.
     from = line.from + (line.text.length - line.text.trimStart().length);

@@ -26,8 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings, is_unset
 from app.core.db import DbSession, has_migration
 from app.core.plans import DIAMOND_STATUSES, Effort, PlanName, get_plan, is_diamond
-from app.core.security import CurrentUserDep
-from app.models import Subscription
+from app.core.security import CurrentUser, CurrentUserDep
+from app.models import Subscription, auth_users
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 logger = logging.getLogger("uvicorn.error")
@@ -45,10 +45,16 @@ SUBSCRIPTION_EVENTS = frozenset(
 )
 
 
+STRIPE_SECONDS = 15
+
+
 @lru_cache
 def stripe_client() -> stripe.StripeClient:
-    # httpx, so the *_async calls don't block the event loop.
-    return stripe.StripeClient(get_settings().stripe_secret_key, http_client=stripe.HTTPXClient())
+    # httpx, so the *_async calls don't block the event loop. Not its 80 s timeout: the
+    # calls below hold a locked row, so one of the pool's few connections.
+    return stripe.StripeClient(
+        get_settings().stripe_secret_key, http_client=stripe.HTTPXClient(timeout=STRIPE_SECONDS)
+    )
 
 
 def billing_configured() -> bool:
@@ -164,6 +170,31 @@ async def locked(db: AsyncSession, *where: object) -> Subscription | None:
     return await db.scalar(select(Subscription).where(*where).with_for_update())  # type: ignore[arg-type]
 
 
+def is_missing(err: stripe.StripeError) -> bool:
+    return isinstance(err, stripe.InvalidRequestError) and err.code == "resource_missing"
+
+
+async def customer_is_gone(customer_id: str) -> bool:
+    """Deleted in Stripe's dashboard, or made with other keys (test, then live)."""
+    try:
+        customer = await stripe_client().v1.customers.retrieve_async(customer_id)
+    except stripe.StripeError as err:
+        if is_missing(err):
+            return True
+        raise
+    return bool(getattr(customer, "deleted", False))
+
+
+async def new_customer(db: AsyncSession, user: CurrentUser) -> str:
+    # A deleted account's token works until it expires: no Stripe customer with its email.
+    if await db.scalar(select(auth_users.c.id).where(auth_users.c.id == user.id)) is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account no longer exists")
+    params: stripe.CustomerCreateParams = {"metadata": {"user_id": str(user.id)}}
+    if user.email:
+        params["email"] = user.email
+    return (await stripe_client().v1.customers.create_async(params)).id
+
+
 @router.post("/checkout")
 async def checkout(
     request: Request, user: CurrentUserDep, _: BillingReady, db: DbSession
@@ -176,7 +207,14 @@ async def checkout(
     row = await locked(db, Subscription.user_id == user.id)
     client = stripe_client()
     try:
-        if row is not None:
+        if row is None:
+            row = Subscription(user_id=user.id, stripe_customer_id=await new_customer(db, user))
+            db.add(row)
+        elif not is_diamond(row) and await customer_is_gone(row.stripe_customer_id):
+            # Never while Diamond: with the wrong keys, every paying customer looks gone.
+            row.stripe_customer_id = await new_customer(db, user)
+            apply_subscription(row, None)
+        else:
             # From Stripe, not the row: a webhook that hasn't landed must not let them pay twice.
             await sync(row)
             if is_diamond(row):
@@ -190,13 +228,6 @@ async def checkout(
             )
             for old in sessions.data:
                 await client.v1.checkout.sessions.expire_async(old.id)
-        else:
-            params: stripe.CustomerCreateParams = {"metadata": {"user_id": str(user.id)}}
-            if user.email:
-                params["email"] = user.email
-            customer = await client.v1.customers.create_async(params)
-            row = Subscription(user_id=user.id, stripe_customer_id=customer.id)
-            db.add(row)
         here = site(request)
         session = await client.v1.checkout.sessions.create_async(
             {
@@ -245,6 +276,7 @@ async def portal(
     row = await db.get(Subscription, user.id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No subscription")
+    await db.close()  # release the pooled connection: Stripe can take seconds
     try:
         session = await stripe_client().v1.billing_portal.sessions.create_async(
             {"customer": row.stripe_customer_id, "return_url": f"{site(request)}/editor"}
@@ -318,11 +350,9 @@ async def delete_customer(db: AsyncSession, user_id: uuid.UUID) -> None:
         return
     try:
         await stripe_client().v1.customers.delete_async(row.stripe_customer_id)
-    except stripe.InvalidRequestError as err:
-        if err.code != "resource_missing":  # already gone is what we wanted
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not cancel Diamond") from err
     except stripe.StripeError as err:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not cancel Diamond") from err
+        if not is_missing(err):  # already gone is what we wanted
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not cancel Diamond") from err
     # Gone from Stripe: if the account's own deletion then fails, a later checkout
     # makes a new customer instead of failing on this one.
     await db.delete(row)

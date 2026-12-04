@@ -9,7 +9,7 @@ import { normalizeWord } from "./vocabulary";
 // the header.
 
 // Indentation, the word, the spaces after it, the name (possibly empty).
-const LINE = /^(\s*)([\p{L}_][\p{L}\p{N}_]*)([^\S\n]*)([\p{L}\p{N}_]*)/u;
+const LINE = /^(\s*)([\p{L}_][\p{L}\p{M}\p{N}_]*)([^\S\n]*)([\p{L}\p{M}\p{N}_]*)/u;
 
 /** Where a name is (or would go), in document positions; `word` is just after Αλγόριθμος/Τέλος. */
 type Name = { word: number; from: number; to: number; text: string; spaced: boolean };
@@ -71,10 +71,13 @@ function syncNames(tr: Transaction) {
       tr.changes.mapPos(old.closer.word) === closer.word;
     if (!same || normalizeWord(old.opener.text) !== normalizeWord(old.closer.text)) return;
     if (opener.text === closer.text) return;
+    // The name after Τέλος may go (a «!» typed before it, the whole word deleted), the
+    // header's may not. Deleted letter by letter it's being retyped, and leads as usual.
+    const retyping = tr.isUserEvent("delete") && old.closer.text.length === 1;
     const [header, end] = [touched(opener), touched(closer)];
     // Both at once: the inserted block's two cursors, or the agent rewriting the code.
     if (header && !end) changes.push(rename(closer, opener.text));
-    else if (end && !header) changes.push(rename(opener, closer.text));
+    else if (end && !header && (closer.text || retyping)) changes.push(rename(opener, closer.text));
   });
   // `sequential`: the positions are in the document after `tr`.
   return changes.length ? [tr, { changes, sequential: true }] : tr;

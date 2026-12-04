@@ -50,8 +50,12 @@ export function PanelConfirm({ title, children, confirmLabel, onConfirm, onCance
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
 
+  // Once, as it opens: the rest of the page stays usable, so a render mustn't take the focus back.
   useEffect(() => {
     box.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

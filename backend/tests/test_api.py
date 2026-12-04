@@ -6,10 +6,16 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
+from app.agent.session import whole_turns
+from app.core import security
+from app.core.config import get_settings
+from app.core.db import get_db
 from app.main import app
 from app.models import Conversation
 from app.schemas.agent import ChatRequest
@@ -54,6 +60,46 @@ def test_stored_text_rejects_nul() -> None:
         ProgramUpdate(title="\x00")
     with pytest.raises(ValidationError):
         ChatRequest(message="Γεια\x00", code="")
+
+
+@pytest.mark.parametrize("body", ['{"code": "\\ud83d"}', '{"code": NaN}', '{"code": '])
+def test_a_body_that_cannot_be_echoed_is_a_422_with_cors(client: TestClient, body: str) -> None:
+    origin = get_settings().cors_origins[0]
+    res = client.post(
+        "/api/v1/check",
+        content=body,
+        headers={"Content-Type": "application/json", "Origin": origin},
+    )
+    assert res.status_code == 422
+    assert res.headers["access-control-allow-origin"] == origin
+    assert set(res.json()["detail"][0]) == {"type", "loc", "msg"}
+
+
+def test_an_exhausted_pool_is_a_503(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def exhausted():
+        raise PoolTimeoutError("QueuePool limit reached")
+        yield
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, exhausted)
+    res = client.get("/api/v1/programs", headers=auth_header())
+    assert res.status_code == 503
+
+
+def test_unreachable_signing_keys_are_not_an_invalid_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreachable(_: str) -> dict:
+        raise jwt.PyJWKClientConnectionError("down")
+
+    monkeypatch.setattr(security, "_decode", unreachable)
+    assert client.get("/api/v1/programs", headers=auth_header()).status_code == 503
+
+
+def test_the_history_sent_starts_at_a_students_message() -> None:
+    call, output = {"type": "function_call"}, {"type": "function_call_output"}
+    user, reply = {"role": "user", "content": "x"}, {"type": "message", "role": "assistant"}
+    assert whole_turns([call, output, reply, user, reply, user]) == [user, reply, user]  # type: ignore[list-item]
+    assert whole_turns([call, output]) == []  # type: ignore[list-item]
 
 
 def test_agent_requires_auth(client: TestClient) -> None:

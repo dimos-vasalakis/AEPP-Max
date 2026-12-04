@@ -2,6 +2,8 @@
 textbook's own examples (ΑΕΠΠ ch. 2.4 and 3), so a change that breaks one is a
 change away from what students are taught."""
 
+import time
+
 import pytest
 
 from app.glossa import MAX_INPUTS, RunLimits, RunResult, check, run
@@ -475,3 +477,77 @@ def test_a_copied_array_is_traced() -> None:
     assert result.output == ["8"], result.error
     assert result.trace is not None
     assert next(s for s in result.trace if s.scope == "Διπλό").copied == {"Α": "Π"}
+
+
+INDEX_THAT_READS = """Αλγόριθμος Ψ
+Δεδομένα // κ //
+Διάβασε λ
+Αποτελέσματα // λ //
+Τέλος Ψ
+"""
+
+
+def test_an_index_that_reads_a_value_is_evaluated_once() -> None:
+    call = """Αλγόριθμος Α
+Π[1] ← 10
+Π[2] ← 20
+Κάλεσε Χ(Π[Ψ(1)])
+Εμφάνισε Π[1], Π[2]
+Τέλος Α
+Αλγόριθμος Χ
+Δεδομένα // π //
+π ← π + 1
+Αποτελέσματα // π //
+Τέλος Χ
+"""
+    assert output(call + INDEX_THAT_READS, ["1"]) == ["11 20"]
+    swap = algorithm("Π[1] ← 10\nΠ[2] ← 20\nΑντιμετάθεσε Π[Ψ(1)], Π[Ψ(1)]\nΕμφάνισε Π[1], Π[2]")
+    assert output(swap + INDEX_THAT_READS, ["1", "2"]) == ["20 10"]
+
+
+def test_an_array_result_changes_only_the_elements_it_set() -> None:
+    source = """Αλγόριθμος Α
+Π[1] ← 1
+Π[2] ← 2
+Κάλεσε Χ(Π)
+Εμφάνισε Π[1], Π[2]
+Τέλος Α
+Αλγόριθμος Χ
+Π[1] ← Αληθής
+Αποτελέσματα // Π //
+Τέλος Χ
+"""
+    result = go(source, trace=True)
+    assert result.output == ["ΑΛΗΘΗΣ2"]
+    # 1 → Αληθής is a change too, though Python's 1 == True.
+    back = [s.changes for s in result.trace or [] if s.line == 4 and s.changes]
+    assert back == [{"Π[1]": "ΑΛΗΘΗΣ"}]
+
+
+def test_a_call_in_an_expression_needs_its_arguments_to_have_values() -> None:
+    callee = "Αλγόριθμος Χ\nΔεδομένα // κ //\nλ ← 1\nΑποτελέσματα // λ //\nΤέλος Χ\n"
+    assert error(algorithm("Εμφάνισε Χ(α)") + callee)[0] == "Η μεταβλητή α δεν έχει πάρει τιμή."
+    message = "Το στοιχείο Π[2] δεν έχει πάρει τιμή."
+    assert error(algorithm("Π[1] ← 1\nΕμφάνισε Χ(Π[2])") + callee)[0] == message
+
+
+def test_a_long_chain_of_algorithms_is_checked_quickly() -> None:
+    chain = "".join(
+        f"Αλγόριθμος A{i}\nΔεδομένα // α //\nΚάλεσε A{i + 1}(α)\nΤέλος\n" for i in range(80)
+    )
+    last = "Αλγόριθμος A80\nΔεδομένα // α //\nα[1] ← 1\nΤέλος\n"
+    long = "Αλγόριθμος Μ\n" + f"x ← {'+'.join('1' * 3000)}\n" * 3 + "Τέλος\n"
+    start = time.monotonic()
+    assert check(chain + last + long, "pseudocode") is None
+    assert time.monotonic() - start < 5  # it took half a minute
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["α ← 1", "Διάβασε α", "Εμφάνισε Α", "Α[1] ← 2", "Για α από 1 μέχρι 2\nΤέλος_επανάληψης"],
+)
+def test_no_variable_has_the_algorithms_name(body: str) -> None:
+    error = check(f"Αλγόριθμος Α\n{body}\nΤέλος Α", "pseudocode")
+    assert error is not None
+    assert "είναι το όνομα του αλγορίθμου" in error.message
+    assert error.line == 2

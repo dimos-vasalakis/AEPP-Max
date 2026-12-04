@@ -40,10 +40,11 @@ _GLOSSA_ONLY = frozenset({"ΠΡΟΓΡΑΜΜΑ", "ΜΕΤΑΒΛΗΤΕΣ", "ΣΤΑ�
 _IF_GOES_ON = ("ΑΛΛΙΩΣ_ΑΝ", "ΑΛΛΙΩΣ", "ΤΕΛΟΣ_ΑΝ")
 
 
-def parse_algorithms(tokens: list[Token]) -> n.Algorithm:
+def parse_algorithms(tokens: list[Token], error: GlossaError | None = None) -> n.Algorithm:
     """The first algorithm, with the ones after it as its subprograms; then the
-    static checks (algorithm_checker.py). Raises GlossaError(kind="syntax")."""
-    main = _AlgorithmParser(tokens).algorithms()
+    static checks (algorithm_checker.py). Raises GlossaError(kind="syntax"); `error`
+    as in parser.parse."""
+    main = _AlgorithmParser(tokens, error).algorithms()
     check_algorithms(main)
     return main
 

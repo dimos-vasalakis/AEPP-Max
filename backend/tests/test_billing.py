@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pytest
 import stripe
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from app.api.v1.endpoints import billing
 from app.api.v1.endpoints.billing import apply_subscription, deciding_subscription
 from app.core.plans import get_plan, is_diamond
+from app.core.security import CurrentUser
 from app.models import Subscription
 from tests.conftest import auth_header
 
@@ -92,6 +94,12 @@ class FakeDb:
 
     async def commit(self):
         self.commits += 1
+
+    async def execute(self, *_):
+        pass
+
+    def add(self, obj):
+        self.added = obj
 
 
 def test_plans_differ_where_promised() -> None:
@@ -236,3 +244,58 @@ def test_a_diamond_account_isnt_deleted_without_stripe(monkeypatch: pytest.Monke
     assert err.value.status_code == 503
     # Free (never paid, or ended): nothing at Stripe can charge it.
     asyncio.run(billing.delete_customer(FakeDb(row(status="canceled")), uuid.uuid4()))  # type: ignore[arg-type]
+
+
+class FakeCheckout:
+    """Stripe's side of a Checkout, for a customer that is gone."""
+
+    def __init__(self, retrieved: object):
+        self.retrieved = retrieved
+        self.created: list[dict] = []
+        self.paying: list[str] = []
+        self.sessions = self
+
+    async def retrieve_async(self, _: str) -> object:
+        if isinstance(self.retrieved, Exception):
+            raise self.retrieved
+        return self.retrieved
+
+    async def create_async(self, params: dict) -> object:
+        if "mode" in params:
+            self.paying.append(params["customer"])
+            return SimpleNamespace(url="https://checkout.stripe.test")
+        self.created.append(params)
+        return SimpleNamespace(id="cus_new")
+
+
+def start_checkout(monkeypatch: pytest.MonkeyPatch, db: FakeDb, fake: FakeCheckout) -> None:
+    v1 = SimpleNamespace(customers=fake, checkout=fake)
+    monkeypatch.setattr(billing, "stripe_client", lambda: SimpleNamespace(v1=v1))
+    request = SimpleNamespace(headers={})
+    user = CurrentUser(id=uuid.uuid4(), email="student@test.local")
+    asyncio.run(billing.checkout(request, user, None, db))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "retrieved",
+    [
+        stripe.InvalidRequestError("No such customer", "id", code="resource_missing"),
+        SimpleNamespace(id="cus_1", deleted=True),
+    ],
+)
+def test_checkout_replaces_a_customer_gone_from_stripe(
+    stripe_on: str, monkeypatch: pytest.MonkeyPatch, retrieved: object
+) -> None:
+    student, fake = row(status="canceled"), FakeCheckout(retrieved)
+    start_checkout(monkeypatch, FakeDb(student), fake)
+    assert student.stripe_customer_id == "cus_new" and student.status == "none"
+    assert fake.paying == ["cus_new"]
+
+
+def test_checkout_makes_no_customer_for_a_deleted_account(
+    stripe_on: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeCheckout(None)
+    with pytest.raises(HTTPException) as err:  # FakeDb: no row, and no auth user either
+        start_checkout(monkeypatch, FakeDb(), fake)
+    assert err.value.status_code == 401 and fake.created == []

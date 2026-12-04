@@ -25,7 +25,7 @@ const el = {
     openEditor: "Άνοιγμα editor",
   },
   hero: {
-    badge: "Πληροφορική Γ' Λυκείου · Πανελλαδικές 2027",
+    badge: "Πληροφορική Γ' Λυκείου",
     titleBefore: "Ολοκληρωμένο περιβάλλον ανάπτυξης για τη ",
     text: "Εκτέλεση προγραμμάτων ΓΛΩΣΣΑΣ και αλγορίθμων ψευδογλώσσας σύμφωνα με το σχολικό βιβλίο, πίνακας τιμών βήμα προς βήμα και βοηθός τεχνητής νοημοσύνης προσαρμοσμένος στις απαιτήσεις των Πανελλαδικών εξετάσεων.",
     cta: "Συνέχεια στον browser",
@@ -139,7 +139,8 @@ const el = {
         "Πώς χρησιμοποιούνται τα δεδομένα μου;",
         <>
           Αποθηκεύονται μόνο όσα απαιτούνται για τη λειτουργία της υπηρεσίας, χωρίς διαφημίσεις,
-          και διαγράφονται όλα με τη διαγραφή του λογαριασμού. Περισσότερα στην{" "}
+          και με τη διαγραφή του λογαριασμού σβήνονται τα προγράμματα και οι συζητήσεις σου.
+          Περισσότερα στην{" "}
           <Link href="/privacy" className="text-accent hover:underline">
             πολιτική απορρήτου
           </Link>
@@ -177,7 +178,7 @@ const en: Copy = {
     openEditor: "Open the editor",
   },
   hero: {
-    badge: "Πληροφορική, Γ' Λυκείου · Panhellenic exams 2027",
+    badge: "Πληροφορική, Γ' Λυκείου",
     titleBefore: "A complete development environment for ",
     text: "Run ΓΛΩΣΣΑ programs and ψευδογλώσσα algorithms exactly as the school textbook defines them, follow them in a step-by-step trace table, and get help from an AI assistant built around what the Panhellenic exams ask for.",
     cta: "Continue in the browser",
@@ -291,8 +292,8 @@ const en: Copy = {
       [
         "How is my data used?",
         <>
-          Only what the service needs is stored, with no ads, and all of it is deleted when you
-          delete your account. More in the{" "}
+          Only what the service needs is stored, with no ads, and deleting your account
+          deletes your programs and conversations. More in the{" "}
           <Link href="/privacy" hrefLang="el" className="text-accent hover:underline">
             privacy policy
           </Link>{" "}

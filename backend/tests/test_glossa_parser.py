@@ -317,3 +317,39 @@ def test_run_reports_syntax_errors_without_running() -> None:
 def test_absurd_nesting_is_an_error_not_a_crash() -> None:
     info = error(program("  x <- " + "(" * 2000 + "1" + ")" * 2000 + "\n"))
     assert "φωλιασμένα" in info.message
+
+
+def test_a_syntax_error_comes_before_an_unreadable_character_further_down() -> None:
+    error = glossa.check(program("  x = 5\n  ΓΡΑΨΕ 'α\n"))
+    assert error is not None and "<-" in error.message
+    # And the unreadable one is reported once nothing before it is wrong.
+    error = glossa.check(program("  x <- 5\n  ΓΡΑΨΕ 'α\n"))
+    assert error is not None and "εισαγωγικά" in error.message
+
+
+def test_a_subprograms_constant_may_be_one_of_the_programs() -> None:
+    source = (
+        "ΠΡΟΓΡΑΜΜΑ Τ\nΣΤΑΘΕΡΕΣ\n  Ν = 5\nΑΡΧΗ\n  ΚΑΛΕΣΕ Δ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\n"
+        "ΔΙΑΔΙΚΑΣΙΑ Δ\nΣΤΑΘΕΡΕΣ\n  Κ = Ν\nΑΡΧΗ\n  ΓΡΑΨΕ Κ\nΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ"
+    )
+    assert glossa.run(source).output == ["5"]
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("ΠΡΟΓΡΑΜΜΑ Κύκλος\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: α, κυκλος\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ", 3),
+        ("ΠΡΟΓΡΑΜΜΑ Π\nΜΕΤΑΒΛΗΤΕΣ\n  ΑΚΕΡΑΙΕΣ: Π[5]\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ", 3),
+        ("ΠΡΟΓΡΑΜΜΑ Ν\nΣΤΑΘΕΡΕΣ\n  Ν = 5\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ", 3),
+        (
+            "ΠΡΟΓΡΑΜΜΑ Τ\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ\nΔΙΑΔΙΚΑΣΙΑ Δ(τ)\nΜΕΤΑΒΛΗΤΕΣ\n"
+            "  ΑΚΕΡΑΙΕΣ: τ\nΑΡΧΗ\nΤΕΛΟΣ_ΔΙΑΔΙΚΑΣΙΑΣ",
+            6,
+        ),
+    ],
+)
+def test_no_variable_or_constant_has_the_programs_name(source: str, line: int) -> None:
+    error = glossa.check(source)
+    assert error is not None
+    assert "είναι το όνομα του προγράμματος" in error.message
+    assert error.line == line

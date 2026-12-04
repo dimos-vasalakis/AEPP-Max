@@ -55,6 +55,8 @@ jobs:
         run: alembic check
       - name: Migrations round-trip (down to base and back up)
         run: alembic downgrade base && alembic upgrade head
+      - name: No table is open to the API roles without RLS
+        run: psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f tests/open_tables.sql
 
       - name: Tests
         run: pytest -q
