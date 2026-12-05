@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import posthog from "posthog-js";
 import { type AgentMode, streamChat } from "@/lib/api/agent";
 import { PanelConfirm } from "@/components/Confirm";
 import { ApiError } from "@/lib/api/client";
@@ -330,6 +331,12 @@ export function AgentPanel({
     const writing = mode === "agent";
     // With approval on, nothing reaches the editor by itself, so it stays unlocked.
     const approving = writing && approve;
+    posthog.capture("agent_message_sent", {
+      agent_mode: mode,
+      language,
+      approval_required: approving,
+      effort: sentEffort ?? "default",
+    });
     // Counts from the moment it is sent: even if stopped early, the server may
     // already be running it. Undone below if it never got that far.
     const usedBefore = usedAgent.current;

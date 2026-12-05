@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import posthog from "posthog-js";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { DIAMOND, DIAMOND_PRICE, FREE, type PlanInfo, refreshPlan, usePlan } from "@/lib/plan";
 import { useUser } from "@/lib/supabase/useUser";
@@ -96,6 +97,7 @@ export function DiamondDialog({ opening, onClose }: { opening: DiamondOpening; o
     setError(null);
     try {
       const { url } = await apiFetch<{ url: string }>(path, { method: "POST" });
+      if (path === "/billing/checkout") posthog.capture("billing_checkout_started");
       window.location.assign(url);
     } catch (err) {
       setBusy(false);

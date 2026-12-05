@@ -1,6 +1,7 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
+import posthog from "posthog-js";
 import { useEffect } from "react";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
@@ -9,7 +10,10 @@ import "./globals.css";
 // document, styles and theme.
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    const exception = error instanceof Error ? error : new Error(String(error));
+
+    Sentry.captureException(exception);
+    posthog.captureException(exception);
   }, [error]);
 
   return (
