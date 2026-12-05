@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // PostHog's paths end in a slash (/ingest/e/); a redirect would cost every batch a round
+  // trip. proxy.ts still redirects pages' trailing slashes.
+  skipTrailingSlashRedirect: true,
   // No other site may frame the app (clickjacking: a hidden Διαγραφή λογαριασμού
   // under a decoy button), and the browser never guesses a response's type.
   headers() {

@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { type AgentMode, streamChat } from "@/lib/api/agent";
+import { track } from "@/lib/analytics";
 import { PanelConfirm } from "@/components/Confirm";
 import { ApiError } from "@/lib/api/client";
 import type { Language } from "@/lib/glossa/types";
@@ -338,6 +339,7 @@ export function AgentPanel({
       usedAgent.current = true;
       if (!approving) onWriting(true);
     }
+    track("agent_message", { mode });
     setMessages((ms) => [
       ...ms,
       { role: "user", text: message },

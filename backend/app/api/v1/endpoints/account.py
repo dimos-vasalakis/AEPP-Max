@@ -45,12 +45,41 @@ async def delete_auth_user(user_id: str, transport: httpx.AsyncBaseTransport | N
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not delete the account")
 
 
+async def delete_analytics(user_id: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """Delete the student's PostHog person and events (the frontend identifies a
+    signed-in student by their user id). PostHog deletes events later, in the
+    background. Best effort: an analytics outage never blocks deleting the account,
+    so a failure is logged with the user id for someone to delete it by hand."""
+    settings = get_settings()
+    if not settings.posthog_project_id or not settings.posthog_personal_api_key:
+        return
+    url = (
+        f"{settings.posthog_host.rstrip('/')}/api/projects/"
+        f"{settings.posthog_project_id}/persons/bulk_delete/"
+    )
+    try:
+        async with httpx.AsyncClient(transport=transport, timeout=10) as client:
+            res = await client.post(
+                url,
+                headers={"Authorization": f"Bearer {settings.posthog_personal_api_key}"},
+                json={"distinct_ids": [user_id], "delete_events": True, "delete_recordings": True},
+            )
+        # A 202 can still list persons it didn't delete. None found is fine: a
+        # student who declined statistics was never identified.
+        failed = res.is_error or bool(res.json().get("deletion_errors"))
+    except (httpx.HTTPError, ValueError, AttributeError):  # unreachable, or not JSON
+        failed = True
+    if failed:
+        logger.error("Deleted user %s, but couldn't delete their PostHog person", user_id)
+
+
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(user: CurrentUserDep, _: AdminReady, db: DbSession) -> Response:
     """Delete the account and everything it owns, in one step that either happens
     or doesn't: auth.users cascades to profiles, programs and conversations, and
     deleting a conversation deletes its agent session (migration 0002). Diamond is
-    cancelled first, so Stripe never charges an account that's gone."""
+    cancelled first, so Stripe never charges an account that's gone; the usage
+    statistics go last, once the account is gone."""
     # Without 0002's triggers the chat history would stay behind.
     if not await has_migration(db, "0002"):
         raise HTTPException(
@@ -60,6 +89,7 @@ async def delete_account(user: CurrentUserDep, _: AdminReady, db: DbSession) -> 
     # Release the pooled connection: the Admin API call can take seconds.
     await db.close()
     await delete_auth_user(str(user.id))
+    await delete_analytics(str(user.id))
     # The privacy page promises the data is gone. A soft delete (or a 404 for a
     # user Supabase only hides) would leave the row, and so everything it owns.
     try:

@@ -4,6 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AgentUsage } from "@/lib/api/agent";
+import { forgetUser } from "@/lib/analytics";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { usePlan } from "@/lib/plan";
 import { createClient } from "@/lib/supabase/client";
@@ -237,6 +238,8 @@ function DeleteAccount({
   async function remove() {
     setDeletion({ step: "deleting", error: null });
     try {
+      // First, so no event after the server deletes the statistics brings them back.
+      await forgetUser();
       await apiFetch<void>("/account", { method: "DELETE" });
     } catch (err) {
       setDeletion({

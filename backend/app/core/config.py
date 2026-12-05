@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     # Sentry error reports and request traces. Empty = off.
     sentry_dsn: str = ""
 
+    # PostHog (usage statistics, frontend NEXT_PUBLIC_POSTHOG_KEY): deleting an account
+    # deletes the student's person and events there too. Set both whenever the frontend
+    # key is set; empty = skipped. The personal API key needs the person write scope.
+    posthog_host: str = "https://eu.posthog.com"
+    posthog_project_id: str = ""
+    posthog_personal_api_key: str = ""
+
     # ΓΛΩΣΣΑ interpreter limits, per run. Hitting one ends the run with status "limit".
     run_max_steps: int = 200_000
     run_max_output_lines: int = 2_000

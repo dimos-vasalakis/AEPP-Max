@@ -18,6 +18,7 @@ os.environ["SENTRY_DSN"] = ""
 os.environ["STRIPE_SECRET_KEY"] = ""
 os.environ["STRIPE_WEBHOOK_SECRET"] = ""
 os.environ["STRIPE_PRICE_ID"] = ""
+os.environ["POSTHOG_PERSONAL_API_KEY"] = ""
 
 from app.main import app  # noqa: E402
 
