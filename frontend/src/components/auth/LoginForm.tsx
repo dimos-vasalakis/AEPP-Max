@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, type ReactNode, useState, useSyncExternalStore } from "react";
+import { track } from "@/lib/analytics";
 import { authLinkError, safeNext } from "@/lib/redirect";
 import { createClient } from "@/lib/supabase/client";
 import { SUPABASE_KEY, SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/config";
@@ -106,6 +107,7 @@ export function LoginForm() {
       },
     });
     if (error) setProblem(sendError(error, mode));
+    else if (mode === "signup") track("signup_started", { method: "email" });
     setState(error ? "error" : "sent");
   }
 
@@ -126,6 +128,8 @@ export function LoginForm() {
     if (!(await providerEnabled(provider))) {
       return fail("Αυτός ο τρόπος σύνδεσης δεν είναι ενεργός ακόμα. Χρησιμοποίησε το email σου.");
     }
+    // OAuth can't tell a sign-up from a sign-in; Εγγραφή is what the student chose.
+    if (mode === "signup") track("signup_started", { method: "google" });
     window.location.assign(data.url);
   }
 

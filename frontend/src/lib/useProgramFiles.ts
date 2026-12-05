@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api/client";
 import { createProgram, type Program, programError, updateProgram } from "@/lib/api/programs";
 import type { Language } from "@/lib/glossa/types";
@@ -120,6 +121,7 @@ export function useProgramFiles(
         patch(lang, id, { status: "saving" });
         try {
           await updateProgram(id, { code });
+          track("program_saved", { language: lang, first: false });
           stored.current.set(id, code);
           patch(lang, id, { saved: code, status: "saved", error: undefined });
           return null;
@@ -231,6 +233,7 @@ export function useProgramFiles(
           return "Ο λογαριασμός άλλαξε όσο αποθηκευόταν το πρόγραμμα. Δοκίμασε ξανά.";
         }
         setOwned((current) => linkCreated(current, epoch, lang, program, sent));
+        track("program_saved", { language: lang, first: true });
         return null;
       } catch (err) {
         return programError(err);

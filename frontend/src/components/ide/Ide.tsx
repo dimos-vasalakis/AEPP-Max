@@ -6,6 +6,7 @@ import { AlgorithmsMenu } from "@/components/AlgorithmsMenu";
 import { ConfirmDialog } from "@/components/Confirm";
 import { NavPopover } from "@/components/NavPopover";
 import { Navbar } from "@/components/Navbar";
+import { identify, track, useConsent } from "@/lib/analytics";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { getProgram, type Program, programError, updateProgram } from "@/lib/api/programs";
 import { type Algorithm, algorithmProgram } from "@/lib/glossa/algorithms";
@@ -13,6 +14,7 @@ import { partStart, screenAt, stepSummary, valuesRead } from "@/lib/glossa/trace
 import type { TraceMark } from "@/lib/glossa/traceLine";
 import type { Language, RunResult } from "@/lib/glossa/types";
 import { takePendingSave } from "@/lib/pendingSave";
+import { usePlanState } from "@/lib/plan";
 import { titleFromCode } from "@/lib/programs";
 import { useUser } from "@/lib/supabase/useUser";
 import { useOutputHeight } from "@/lib/useOutputHeight";
@@ -111,6 +113,16 @@ export function Ide() {
   const user = useUser();
   const signedIn = user === undefined ? undefined : user !== null;
   const files = useProgramFiles(codes, language, user === undefined ? undefined : (user?.id ?? null));
+  // Usage statistics (lib/analytics.ts): whose events these are, once the plan is known.
+  // Again once the banner is answered, which starts PostHog.
+  const { plan, loaded: planLoaded } = usePlanState();
+  const consent = useConsent();
+  const userId = user === undefined ? undefined : (user?.id ?? null);
+  useEffect(() => {
+    if (consent !== "granted") return;
+    if (userId === null) identify(null, null);
+    else if (userId && planLoaded) identify(userId, plan.plan);
+  }, [userId, plan.plan, planLoaded, consent]);
   const [dialog, setDialog] = useState<"programs" | "save" | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
 
@@ -238,6 +250,14 @@ export function Ide() {
       // Played or tabled from the algorithm's own code, past a frame's sample values.
       const start = partStart(code, trace);
       if (inputs.length === 0 && traced) setTraceStep(start);
+      if (inputs.length === 0) {
+        track("program_run", {
+          language: languageRef.current,
+          mode: pace ?? (traced ? "trace" : "run"),
+          status: result.status,
+          autofill: autoFill,
+        });
+      }
       setPlay(pace && trace.length > 0 ? Math.min(resumed ?? start, trace.length - 1) : null);
     } catch (err) {
       if (seq !== runSeq.current) return;

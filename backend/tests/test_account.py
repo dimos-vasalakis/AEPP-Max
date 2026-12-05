@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -7,7 +8,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
-from app.api.v1.endpoints.account import delete_auth_user
+from app.api.v1.endpoints.account import delete_analytics, delete_auth_user
 from app.core.config import get_settings
 from app.core.db import revision_includes
 from app.main import integrity_error
@@ -70,6 +71,65 @@ def test_delete_auth_user_reports_network_errors() -> None:
     with pytest.raises(HTTPException) as err:
         asyncio.run(delete_auth_user("user-1", transport=httpx.MockTransport(fail)))
     assert err.value.status_code == 502
+
+
+@pytest.fixture
+def posthog_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "posthog_project_id", "123")
+    monkeypatch.setattr(settings, "posthog_personal_api_key", "phx_test")
+
+
+def _delete_analytics(response: httpx.Response, seen: list[httpx.Request]) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return response
+
+    asyncio.run(delete_analytics("user-1", transport=httpx.MockTransport(handle)))
+
+
+def test_delete_analytics_is_skipped_when_unconfigured() -> None:
+    seen: list[httpx.Request] = []
+    _delete_analytics(httpx.Response(202, json={}), seen)
+    assert seen == []
+
+
+@pytest.mark.usefixtures("posthog_settings")
+def test_delete_analytics_deletes_the_person_and_events() -> None:
+    seen: list[httpx.Request] = []
+    _delete_analytics(httpx.Response(202, json={"deletion_errors": []}), seen)
+    [request] = seen
+    assert request.method == "POST"
+    assert str(request.url) == "https://eu.posthog.com/api/projects/123/persons/bulk_delete/"
+    assert request.headers["authorization"] == "Bearer phx_test"
+    body = json.loads(request.content)
+    assert body["distinct_ids"] == ["user-1"]
+    assert body["delete_events"] is True
+
+
+@pytest.mark.usefixtures("posthog_settings")
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500),
+        httpx.Response(202, json={"deletion_errors": [{"person_uuid": "p", "step": "events"}]}),
+        httpx.Response(202, text="not json"),
+    ],
+)
+def test_delete_analytics_logs_failures_without_raising(
+    response: httpx.Response, caplog: pytest.LogCaptureFixture
+) -> None:
+    _delete_analytics(response, [])
+    assert "user-1" in caplog.text
+
+
+@pytest.mark.usefixtures("posthog_settings")
+def test_delete_analytics_survives_network_errors(caplog: pytest.LogCaptureFixture) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("unreachable", request=request)
+
+    asyncio.run(delete_analytics("user-1", transport=httpx.MockTransport(fail)))
+    assert "user-1" in caplog.text
 
 
 def test_revision_includes_follows_the_migration_chain() -> None:
