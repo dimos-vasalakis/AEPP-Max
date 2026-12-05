@@ -3,6 +3,7 @@
 import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import posthog from "posthog-js";
 import type { AgentUsage } from "@/lib/api/agent";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { usePlan } from "@/lib/plan";
@@ -250,6 +251,7 @@ function DeleteAccount({
       });
       return;
     }
+    posthog.capture("account_deleted");
     // The account is gone, so only the session in this browser is left to clear.
     // Even if that fails, reload: nothing of the old account (the agent chat) stays on screen.
     await createClient()

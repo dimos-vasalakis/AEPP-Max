@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import posthog from "posthog-js";
 import type { Language } from "@/lib/glossa/types";
 import { LANGUAGE_NAME, MAX_TITLE } from "@/lib/programs";
 
@@ -51,7 +52,10 @@ export function SaveDialog({ signedIn, language, suggested, onSave, onSignIn, on
     busy.current = false;
     setSaving(false);
     if (failed) setError(failed);
-    else dialog.current?.close();
+    else {
+      posthog.capture("program_saved", { language });
+      dialog.current?.close();
+    }
   }
 
   return (

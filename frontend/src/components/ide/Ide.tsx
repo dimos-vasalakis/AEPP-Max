@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import posthog from "posthog-js";
 import { AgentPanel } from "@/components/agent/AgentPanel";
 import { AlgorithmsMenu } from "@/components/AlgorithmsMenu";
 import { ConfirmDialog } from "@/components/Confirm";
@@ -196,6 +197,12 @@ export function Ide() {
     request.current = controller;
     const resumed =
       inputs.length > 0 && run.kind === "done" ? Math.max(0, (run.result.trace?.length ?? 0) - 1) : null;
+    posthog.capture("program_execution_requested", {
+      language: languageRef.current,
+      execution_mode: pace ?? (traced ? "trace" : "run"),
+      uses_autofill: autoFill,
+      resumes_with_input: inputs.length > 0,
+    });
     if (inputs.length === 0) {
       setPlay(null);
       setRun({ kind: "running", traced, pace });
@@ -218,6 +225,11 @@ export function Ide() {
         signal: controller.signal,
       });
       if (seq !== runSeq.current) return;
+      posthog.capture("program_execution_completed", {
+        language: languageRef.current,
+        execution_mode: pace ?? (traced ? "trace" : "run"),
+        result_status: result.status,
+      });
       // ?? []: a backend not yet redeployed doesn't send it.
       const filled = result.auto_inputs ?? [];
       setRun({

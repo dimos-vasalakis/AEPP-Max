@@ -1,5 +1,10 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import {
+  posthogLogger,
+  posthogLoggerProvider,
+  SeverityNumber,
+} from "@/instrumentation";
 import { safeNext } from "@/lib/redirect";
 import { supabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -12,6 +17,25 @@ const EMAIL_OTP_TYPES: readonly string[] = [
   "recovery",
   "email_change",
 ];
+
+function logAuthCallback(
+  outcome: "completed" | "rejected",
+  method: "code" | "token_hash" | "none",
+) {
+  posthogLogger?.emit({
+    body: `auth_callback_${outcome}`,
+    severityNumber: outcome === "completed" ? SeverityNumber.INFO : SeverityNumber.WARN,
+    attributes: { auth_method: method, outcome },
+  });
+
+  // Route handlers can be frozen once the response is returned; flush afterward
+  // without delaying the auth redirect or allowing telemetry failures to surface.
+  after(async () => {
+    if (posthogLoggerProvider) {
+      await posthogLoggerProvider.forceFlush().catch(() => {});
+    }
+  });
+}
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -36,10 +60,15 @@ export async function GET(request: Request) {
         : code
           ? await supabase.auth.exchangeCodeForSession(code)
           : { error: new Error("unsupported link") };
-    if (!error) return NextResponse.redirect(`${origin}${next}`);
+    if (!error) {
+      logAuthCallback("completed", tokenHash ? "token_hash" : "code");
+      return NextResponse.redirect(`${origin}${next}`);
+    }
+    logAuthCallback("rejected", tokenHash ? "token_hash" : "code");
     console.error("auth callback:", error.message);
     failed.searchParams.set("error_description", error.message);
   }
   if (!failed.searchParams.has("error")) failed.searchParams.set("error", "auth");
+  if (!code && !tokenHash) logAuthCallback("rejected", "none");
   return NextResponse.redirect(failed);
 }
