@@ -4,8 +4,22 @@ import type { AuthError, Provider } from "@supabase/supabase-js";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, type ReactNode, useState, useSyncExternalStore } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { track } from "@/lib/analytics";
+import {
+  GOOGLE_CLIENT_ID,
+  iosStandalone,
+  loadGoogleIdentity,
+  makeNonce,
+} from "@/lib/googleIdentity";
 import { authLinkError, safeNext } from "@/lib/redirect";
 import { createClient } from "@/lib/supabase/client";
 import { SUPABASE_KEY, SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/config";
@@ -33,9 +47,13 @@ const COPY: Record<
 };
 
 /**
- * Sign-in and sign-up by email link, plus Google (OAuth). Signing in
- * never creates an account (`shouldCreateUser: false`); only Εγγραφή does. OAuth
- * can't make that distinction: the first Google sign-in creates the account.
+ * Sign-in and sign-up by email link, plus Google. Signing in never creates an account
+ * (`shouldCreateUser: false`); only Εγγραφή does. Google can't make that distinction:
+ * the first Google sign-in creates the account. Google is its own button (Google
+ * Identity Services, `signInWithIdToken`), so Google's account chooser names our site,
+ * not the Supabase project's domain; without NEXT_PUBLIC_GOOGLE_CLIENT_ID, if Google's
+ * script can't load, or in the installed app on iOS, it falls back to the OAuth
+ * redirect through Supabase.
  */
 export function LoginForm() {
   const params = useSearchParams();
@@ -48,6 +66,7 @@ export function LoginForm() {
     params.get("error") ? "error" : "idle",
   );
   const [problem, setProblem] = useState<string | null>(null);
+  const [googleButton, setGoogleButton] = useState(GOOGLE_CLIENT_ID !== "");
   const copy = COPY[mode];
 
   // A failed email link comes back with Supabase's reason in the fragment, which
@@ -60,9 +79,17 @@ export function LoginForm() {
   );
   const failed = state === "error" || (state === "idle" && linkProblem !== null);
 
+  function nextPath() {
+    return safeNext(params.get("next")) ?? "/editor";
+  }
+
   function callbackUrl() {
-    const next = safeNext(params.get("next")) ?? "/editor";
-    return `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+    return `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath())}`;
+  }
+
+  function fail(message: string) {
+    setState("error");
+    setProblem(message);
   }
 
   /** The current query without a failed link's error params, plus `changes`. */
@@ -120,10 +147,6 @@ export function LoginForm() {
       provider,
       options: { redirectTo: callbackUrl(), skipBrowserRedirect: true },
     });
-    const fail = (message: string) => {
-      setState("error");
-      setProblem(message);
-    };
     if (error || !data.url) return fail(`Η σύνδεση απέτυχε: ${error?.message ?? "χωρίς σύνδεσμο"}`);
     if (!(await providerEnabled(provider))) {
       return fail("Αυτός ο τρόπος σύνδεσης δεν είναι ενεργός ακόμα. Χρησιμοποίησε το email σου.");
@@ -131,6 +154,27 @@ export function LoginForm() {
     // OAuth can't tell a sign-up from a sign-in; Εγγραφή is what the student chose.
     if (mode === "signup") track("signup_started", { method: "google" });
     window.location.assign(data.url);
+  }
+
+  /** Google's button handed us an ID token: trade it for a Supabase session. */
+  async function signInWithGoogleToken(token: string, nonce: string) {
+    setState("sending");
+    setProblem(null);
+    clearLinkError();
+    const { error } = await createClient().auth.signInWithIdToken({
+      provider: "google",
+      token,
+      nonce,
+    });
+    if (error) {
+      return fail(
+        error.code === "provider_disabled"
+          ? "Αυτός ο τρόπος σύνδεσης δεν είναι ενεργός ακόμα. Χρησιμοποίησε το email σου."
+          : `Η σύνδεση απέτυχε: ${error.message}`,
+      );
+    }
+    // A full load, so the server sees the new session cookie.
+    window.location.assign(nextPath());
   }
 
   return (
@@ -170,9 +214,23 @@ export function LoginForm() {
       ) : (
         <>
           <div className="mb-4 flex justify-center gap-3">
-            <ProviderButton label={`${copy.title} με Google`} onClick={() => signInWith("google")}>
-              <GoogleLogo />
-            </ProviderButton>
+            {googleButton ? (
+              <GoogleIdentityButton
+                onToken={signInWithGoogleToken}
+                onClick={() => {
+                  if (mode === "signup") track("signup_started", { method: "google" });
+                }}
+                onFailed={() => fail("Η σύνδεση με Google απέτυχε. Δοκίμασε ξανά.")}
+                onUnavailable={() => setGoogleButton(false)}
+              />
+            ) : (
+              <ProviderButton
+                label={`${copy.title} με Google`}
+                onClick={() => signInWith("google")}
+              >
+                <GoogleLogo />
+              </ProviderButton>
+            )}
           </div>
           <div className="mb-3 flex items-center gap-3 text-xs text-muted">
             <span className="h-px flex-1 bg-border" />ή με email
@@ -271,6 +329,60 @@ function sendError(error: AuthError, mode: Mode): string {
     return "Δεν υπάρχει λογαριασμός με αυτό το email. Κάνε πρώτα εγγραφή.";
   }
   return `Η αποστολή απέτυχε: ${error.message}`;
+}
+
+/**
+ * Google's own sign-in button (an iframe from accounts.google.com, logo only), which
+ * opens Google's account chooser in a popup on our origin. `onUnavailable` when it
+ * can't work here, so the form shows the redirect button instead.
+ */
+function GoogleIdentityButton({
+  onToken,
+  onClick,
+  onFailed,
+  onUnavailable,
+}: {
+  onToken: (token: string, nonce: string) => void;
+  onClick: () => void;
+  onFailed: () => void;
+  onUnavailable: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const token = useEffectEvent(onToken);
+  const click = useEffectEvent(onClick);
+  const failed = useEffectEvent(onFailed);
+  const unavailable = useEffectEvent(onUnavailable);
+
+  useEffect(() => {
+    if (iosStandalone()) return unavailable();
+    let cancelled = false;
+    Promise.all([loadGoogleIdentity(), makeNonce()])
+      .then(([google, nonce]) => {
+        if (cancelled || !box.current) return;
+        google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          nonce: nonce.hashed,
+          callback: ({ credential }) => (credential ? token(credential, nonce.raw) : failed()),
+        });
+        google.accounts.id.renderButton(box.current, {
+          type: "icon",
+          theme: "outline",
+          size: "large",
+          shape: "rectangular",
+          locale: "el",
+          click_listener: () => click(),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) unavailable();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Same footprint as ProviderButton, so nothing moves when the iframe arrives.
+  return <div ref={box} className="flex h-11 w-16 items-center justify-center" />;
 }
 
 function ProviderButton({
