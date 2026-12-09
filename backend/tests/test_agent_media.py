@@ -128,14 +128,13 @@ def photo_message(text: str) -> dict:
     return {"role": "user", "content": [{"type": "input_text", "text": text}, image]}
 
 
-def test_history_keeps_the_newest_two_photos() -> None:
+def test_history_keeps_the_newest_photos() -> None:
     from app.agent.session import KEPT_IMAGES, OLDER_PHOTO, older_photos_as_text
 
     reply = {"role": "assistant", "content": "Εντάξει"}
     items = [photo_message("α"), reply, photo_message("β"), reply, photo_message("γ")]
     before = copy.deepcopy(items)
-    pruned = older_photos_as_text(items)  # type: ignore[arg-type]
-    assert KEPT_IMAGES == 2
+    pruned = older_photos_as_text(items, keep=2)  # type: ignore[arg-type]
     assert pruned[0] == {
         "role": "user",
         "content": [
@@ -145,6 +144,8 @@ def test_history_keeps_the_newest_two_photos() -> None:
     }
     assert pruned[1:] == items[1:]
     assert items == before  # the stored items are left alone
+    # A message's photos (a three-page exercise) all stay for the next message.
+    assert KEPT_IMAGES >= MAX_IMAGES
 
 
 def test_history_without_photos_is_unchanged() -> None:

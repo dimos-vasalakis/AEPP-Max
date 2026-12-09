@@ -19,7 +19,7 @@ import { MicIcon, PaperclipIcon, PhotoStrip } from "@/components/agent/Photos";
 import { ApiError } from "@/lib/api/client";
 import type { Language } from "@/lib/glossa/types";
 import { lineDiff } from "@/lib/lineDiff";
-import { MAX_IMAGES, shrinkImage } from "@/lib/media/image";
+import { MAX_IMAGES, pastedImages, shrinkImage } from "@/lib/media/image";
 import { insertSpoken } from "@/lib/media/text";
 import { useRecorder } from "@/lib/media/useRecorder";
 import {
@@ -205,6 +205,10 @@ export function AgentPanel({
     photosNow.current = next;
     setPhotosState(next);
   }, []);
+  // Also after a reset during render (another account, below).
+  useLayoutEffect(() => {
+    photosNow.current = photos;
+  }, [photos]);
   const fileInput = useRef<HTMLInputElement>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -229,6 +233,8 @@ export function AgentPanel({
     setChatUser(user?.id);
     setMessages([]);
     setConversationId(null);
+    // A photo attached by the last account (a shared computer) isn't this one's to send.
+    setPhotosState([]);
   }
   // A new plan is a new model, which may not read the old one's encrypted reasoning: a
   // new conversation, said in the chat. Only between two plans read from the server,
@@ -769,7 +775,7 @@ export function AgentPanel({
               }}
               // A pasted screenshot or photo is attached; pasted text is pasted as usual.
               onPaste={(e) => {
-                const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                const files = pastedImages(e.clipboardData);
                 if (files.length === 0) return;
                 e.preventDefault();
                 void attach(files);

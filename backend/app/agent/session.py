@@ -4,6 +4,7 @@ from agents import SessionSettings, TResponseInputItem
 from agents.extensions.memory import SQLAlchemySession
 
 from app.core.db import get_engine
+from app.schemas.agent import MAX_IMAGES
 
 # What a reply sends of the history: the latest items (messages, tool calls and
 # their output), so a long conversation can't make every model call huge. The SDK
@@ -11,7 +12,8 @@ from app.core.db import get_engine
 HISTORY_ITEMS = 60
 # Of the photos in that window, only the newest are sent as images; each costs about
 # 1k tokens on every model call. Older ones become a note, so the model knows there was one.
-KEPT_IMAGES = 2
+# As many as one message takes, so a three-page exercise stays whole for the follow-up.
+KEPT_IMAGES = MAX_IMAGES
 OLDER_PHOTO = "[φωτογραφία που έστειλε ο μαθητής νωρίτερα]"
 
 

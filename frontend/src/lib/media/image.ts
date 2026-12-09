@@ -32,3 +32,11 @@ export async function shrinkImage(file: Blob): Promise<string> {
     bitmap.close();
   }
 }
+
+/** The images to attach from a paste: a screenshot or a copied photo. Not when the
+ *  clipboard has text: Word, Excel and OneNote add a picture of the text they copy,
+ *  and the student meant the text. */
+export function pastedImages(data: { files: ArrayLike<File>; getData(type: string): string }): File[] {
+  if (data.getData("text/plain")) return [];
+  return Array.from(data.files).filter((f) => f.type.startsWith("image/"));
+}
