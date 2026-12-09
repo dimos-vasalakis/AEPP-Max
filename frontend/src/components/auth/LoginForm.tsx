@@ -1,54 +1,108 @@
 "use client";
 
-import type { AuthError, Provider } from "@supabase/supabase-js";
+import type { Provider } from "@supabase/supabase-js";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, type ReactNode, useState, useSyncExternalStore } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { track } from "@/lib/analytics";
+import {
+  GOOGLE_CLIENT_ID,
+  iosStandalone,
+  loadGoogleIdentity,
+  makeNonce,
+} from "@/lib/googleIdentity";
+import { PASSWORD_PATH, sendError, signInError } from "@/lib/authMessages";
 import { authLinkError, safeNext } from "@/lib/redirect";
 import { createClient } from "@/lib/supabase/client";
 import { SUPABASE_KEY, SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/config";
 
-type Mode = "signin" | "signup";
+type Mode = "signin" | "signup" | "reset";
+/** With a password, or a link in the email instead (magic link). */
+type Method = "password" | "link";
 
 const COPY: Record<
   Mode,
-  { title: string; submit: string; sent: string; switchText: string; switchLink: string }
+  {
+    title: string;
+    intro: string;
+    submit: string;
+    sent: string;
+    switchText: string;
+    switchLink: string;
+    switchTo: Mode;
+  }
 > = {
   signin: {
     title: "Σύνδεση",
+    intro: "Για τον βοηθό και την αποθήκευση προγραμμάτων.",
     submit: "Στείλε μου σύνδεσμο",
     sent: "Σου στείλαμε σύνδεσμο σύνδεσης στο",
     switchText: "Δεν έχεις λογαριασμό;",
     switchLink: "Εγγραφή",
+    switchTo: "signup",
   },
   signup: {
     title: "Εγγραφή",
+    intro:
+      "Για τον βοηθό και την αποθήκευση προγραμμάτων. Κωδικό βάζεις μόλις επιβεβαιώσεις το email σου.",
     submit: "Δημιουργία λογαριασμού",
     sent: "Σου στείλαμε σύνδεσμο επιβεβαίωσης στο",
     switchText: "Έχεις ήδη λογαριασμό;",
     switchLink: "Σύνδεση",
+    switchTo: "signin",
+  },
+  reset: {
+    title: "Ξέχασες τον κωδικό;",
+    intro: "Γράψε το email σου και θα σου στείλουμε σύνδεσμο για να βάλεις νέο κωδικό.",
+    submit: "Στείλε μου σύνδεσμο",
+    sent: "Αν υπάρχει λογαριασμός με αυτό το email, σου στείλαμε σύνδεσμο για νέο κωδικό στο",
+    switchText: "Τον θυμήθηκες;",
+    switchLink: "Σύνδεση",
+    switchTo: "signin",
   },
 };
 
+function modeOf(value: string | null): Mode {
+  return value === "signup" || value === "reset" ? value : "signin";
+}
+
 /**
- * Sign-in and sign-up by email link, plus Google (OAuth). Signing in
- * never creates an account (`shouldCreateUser: false`); only Εγγραφή does. OAuth
- * can't make that distinction: the first Google sign-in creates the account.
+ * Sign-in and sign-up by email and password, by email link, or with Google, and
+ * «Ξέχασες τον κωδικό;» (`?mode=reset`), which emails a link to PASSWORD_PATH.
+ * Signing in never creates an account (`shouldCreateUser: false`, and signInWithPassword
+ * can't); only Εγγραφή does. Google can't make that distinction: the first Google
+ * sign-in creates the account. Google is its own button (Google
+ * Identity Services, `signInWithIdToken`), so Google's account chooser names our site,
+ * not the Supabase project's domain; without NEXT_PUBLIC_GOOGLE_CLIENT_ID, if Google's
+ * script can't load, or in the installed app on iOS, it falls back to the OAuth
+ * redirect through Supabase.
  */
 export function LoginForm() {
   const params = useSearchParams();
   const router = useRouter();
   // The URL holds the mode, so reload, Back and /login?mode=signup links all agree with the form.
-  const mode: Mode = params.get("mode") === "signup" ? "signup" : "signin";
+  const mode = modeOf(params.get("mode"));
+  const [method, setMethod] = useState<Method>("password");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">(
     params.get("error") ? "error" : "idle",
   );
   const [problem, setProblem] = useState<string | null>(null);
+  const [googleButton, setGoogleButton] = useState(GOOGLE_CLIENT_ID !== "");
   const copy = COPY[mode];
+  // Only Σύνδεση takes a password: Εγγραφή verifies the email first (see sendLink).
+  const usesPassword = mode === "signin" && method === "password";
 
   // A failed email link comes back with Supabase's reason in the fragment, which
   // the server never sees (e.g. #error_code=otp_expired), or in the query when it
@@ -60,9 +114,17 @@ export function LoginForm() {
   );
   const failed = state === "error" || (state === "idle" && linkProblem !== null);
 
-  function callbackUrl() {
-    const next = safeNext(params.get("next")) ?? "/editor";
+  function nextPath() {
+    return safeNext(params.get("next")) ?? "/editor";
+  }
+
+  function callbackUrl(next = nextPath()) {
     return `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+  }
+
+  function fail(message: string) {
+    setState("error");
+    setProblem(message);
   }
 
   /** The current query without a failed link's error params, plus `changes`. */
@@ -89,18 +151,44 @@ export function LoginForm() {
   function switchMode(next: Mode) {
     setState("idle");
     setProblem(null);
+    setPassword("");
     router.replace(cleanQuery({ mode: next }));
   }
 
-  async function sendLink(e: FormEvent) {
+  function switchMethod(next: Method) {
+    setMethod(next);
+    setState("idle");
+    setProblem(null);
+  }
+
+  async function submit(e: FormEvent) {
     e.preventDefault();
     setState("sending");
     setProblem(null);
     clearLinkError();
+    if (mode === "reset") return sendReset();
+    if (usesPassword) return signInWithPassword();
+    return sendLink();
+  }
+
+  /** The new-password page, then back to `next`. */
+  function passwordPage(signup: boolean) {
+    const query = new URLSearchParams();
+    const after = safeNext(params.get("next"));
+    if (after) query.set("next", after);
+    if (signup) query.set("signup", "1");
+    const text = query.toString();
+    return text ? `${PASSWORD_PATH}?${text}` : PASSWORD_PATH;
+  }
+
+  async function sendLink() {
     const { error } = await createClient().auth.signInWithOtp({
       email,
       options: {
-        emailRedirectTo: callbackUrl(),
+        // A new account picks its password once the email is verified: a password sent
+        // with signUp would let anyone attach one to an email they don't own, and it would
+        // still work after the owner confirmed (migration 0012 empties such passwords too).
+        emailRedirectTo: callbackUrl(mode === "signup" ? passwordPage(true) : undefined),
         shouldCreateUser: mode === "signup",
         // The signup trigger copies full_name into profiles.display_name.
         data: mode === "signup" && name.trim() ? { full_name: name.trim() } : undefined,
@@ -109,6 +197,25 @@ export function LoginForm() {
     if (error) setProblem(sendError(error, mode));
     else if (mode === "signup") track("signup_started", { method: "email" });
     setState(error ? "error" : "sent");
+  }
+
+  async function signInWithPassword() {
+    const { error } = await createClient().auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) return fail(signInError(error));
+    // A full load, so the server sees the new session cookie.
+    window.location.assign(nextPath());
+  }
+
+  /** Emails a link that signs the student in on the new-password page (PASSWORD_PATH). */
+  async function sendReset() {
+    const { error } = await createClient().auth.resetPasswordForEmail(email, {
+      redirectTo: callbackUrl(passwordPage(false)),
+    });
+    if (error) return fail(sendError(error, "reset"));
+    setState("sent");
   }
 
   async function signInWith(provider: Provider) {
@@ -120,10 +227,6 @@ export function LoginForm() {
       provider,
       options: { redirectTo: callbackUrl(), skipBrowserRedirect: true },
     });
-    const fail = (message: string) => {
-      setState("error");
-      setProblem(message);
-    };
     if (error || !data.url) return fail(`Η σύνδεση απέτυχε: ${error?.message ?? "χωρίς σύνδεσμο"}`);
     if (!(await providerEnabled(provider))) {
       return fail("Αυτός ο τρόπος σύνδεσης δεν είναι ενεργός ακόμα. Χρησιμοποίησε το email σου.");
@@ -131,6 +234,27 @@ export function LoginForm() {
     // OAuth can't tell a sign-up from a sign-in; Εγγραφή is what the student chose.
     if (mode === "signup") track("signup_started", { method: "google" });
     window.location.assign(data.url);
+  }
+
+  /** Google's button handed us an ID token: trade it for a Supabase session. */
+  async function signInWithGoogleToken(token: string, nonce: string) {
+    setState("sending");
+    setProblem(null);
+    clearLinkError();
+    const { error } = await createClient().auth.signInWithIdToken({
+      provider: "google",
+      token,
+      nonce,
+    });
+    if (error) {
+      return fail(
+        error.code === "provider_disabled"
+          ? "Αυτός ο τρόπος σύνδεσης δεν είναι ενεργός ακόμα. Χρησιμοποίησε το email σου."
+          : `Η σύνδεση απέτυχε: ${error.message}`,
+      );
+    }
+    // A full load, so the server sees the new session cookie.
+    window.location.assign(nextPath());
   }
 
   return (
@@ -147,7 +271,7 @@ export function LoginForm() {
         <span className="font-semibold">AEPP Max</span>
       </Link>
       <h1 className="mb-1 text-lg font-semibold">{copy.title}</h1>
-      <p className="mb-6 text-sm text-muted">Για τον βοηθό και την αποθήκευση προγραμμάτων.</p>
+      <p className="mb-6 text-sm text-muted">{copy.intro}</p>
 
       {!supabaseConfigured ? (
         <p className="text-sm text-warn">
@@ -156,8 +280,13 @@ export function LoginForm() {
       ) : state === "sent" ? (
         <>
           <p className="text-sm">
-            {copy.sent} {email}. Άνοιξέ τον <strong>σε αυτόν τον browser</strong>. Αν δεν τον
-            βλέπεις, κοίτα και στα ανεπιθύμητα.
+            {copy.sent} {email}.{" "}
+            {mode !== "reset" && (
+              <>
+                Άνοιξέ τον <strong>σε αυτόν τον browser</strong>.{" "}
+              </>
+            )}
+            Αν δεν τον βλέπεις, κοίτα και στα ανεπιθύμητα.
           </p>
           <button
             type="button"
@@ -169,16 +298,35 @@ export function LoginForm() {
         </>
       ) : (
         <>
-          <div className="mb-4 flex justify-center gap-3">
-            <ProviderButton label={`${copy.title} με Google`} onClick={() => signInWith("google")}>
-              <GoogleLogo />
-            </ProviderButton>
-          </div>
-          <div className="mb-3 flex items-center gap-3 text-xs text-muted">
-            <span className="h-px flex-1 bg-border" />ή με email
-            <span className="h-px flex-1 bg-border" />
-          </div>
-          <form onSubmit={sendLink} className="space-y-3">
+          {mode !== "reset" && (
+            <div className="mb-4 flex justify-center gap-3">
+              {googleButton ? (
+                <GoogleIdentityButton
+                  onToken={signInWithGoogleToken}
+                  onClick={() => {
+                    if (mode === "signup") track("signup_started", { method: "google" });
+                  }}
+                  onFailed={() => fail("Η σύνδεση με Google απέτυχε. Δοκίμασε ξανά.")}
+                  onUnavailable={() => setGoogleButton(false)}
+                />
+              ) : (
+                <ProviderButton
+                  label={`${copy.title} με Google`}
+                  onClick={() => signInWith("google")}
+                >
+                  <GoogleLogo />
+                </ProviderButton>
+              )}
+            </div>
+          )}
+          {/* «Ξέχασες τον κωδικό;» only emails a link: Google needs no password. */}
+          {mode !== "reset" && (
+            <div className="mb-3 flex items-center gap-3 text-xs text-muted">
+              <span className="h-px flex-1 bg-border" />ή με email
+              <span className="h-px flex-1 bg-border" />
+            </div>
+          )}
+          <form onSubmit={submit} className="space-y-3">
             {mode === "signup" && (
               <input
                 aria-label="Όνομα"
@@ -200,12 +348,35 @@ export function LoginForm() {
               placeholder="onoma@example.com"
               className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
             />
+            {usesPassword && (
+              <input
+                aria-label="Κωδικός"
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Κωδικός"
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+              />
+            )}
+            {usesPassword && (
+              <div className="-mt-1 text-right">
+                <button
+                  type="button"
+                  onClick={() => switchMode("reset")}
+                  className="text-xs text-accent hover:underline"
+                >
+                  Ξέχασες τον κωδικό;
+                </button>
+              </div>
+            )}
             <button
               type="submit"
               disabled={state === "sending"}
               className="w-full rounded-md btn-primary bg-accent px-3 py-2 text-sm font-medium text-on-accent disabled:opacity-60"
             >
-              {copy.submit}
+              {usesPassword ? "Σύνδεση" : copy.submit}
             </button>
             {failed && (
               <p className="text-sm text-danger">
@@ -213,6 +384,17 @@ export function LoginForm() {
               </p>
             )}
           </form>
+          {mode === "signin" && (
+            <p className="mt-3 text-center text-xs">
+              <button
+                type="button"
+                onClick={() => switchMethod(usesPassword ? "link" : "password")}
+                className="text-accent hover:underline"
+              >
+                {usesPassword ? "Χωρίς κωδικό: σύνδεσμος στο email" : "Με κωδικό"}
+              </button>
+            </p>
+          )}
           {mode === "signup" && (
             <p className="mt-3 text-xs text-muted">
               Τι κρατάμε και πώς το σβήνεις:{" "}
@@ -230,7 +412,7 @@ export function LoginForm() {
           {copy.switchText}{" "}
           <button
             type="button"
-            onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}
+            onClick={() => switchMode(copy.switchTo)}
             className="font-medium text-accent hover:underline"
           >
             {copy.switchLink}
@@ -258,19 +440,58 @@ async function providerEnabled(provider: Provider): Promise<boolean> {
   }
 }
 
-/** Greek text for a failed email send. */
-function sendError(error: AuthError, mode: Mode): string {
-  if (error.status === 429 || error.code === "over_email_send_rate_limit") {
-    // Supabase's built-in mailer allows only a few emails per hour.
-    return "Στάλθηκαν πολλά email πρόσφατα. Περίμενε λίγο και δοκίμασε ξανά.";
-  }
-  if (
-    mode === "signin" &&
-    (error.code === "otp_disabled" || /signups not allowed/i.test(error.message))
-  ) {
-    return "Δεν υπάρχει λογαριασμός με αυτό το email. Κάνε πρώτα εγγραφή.";
-  }
-  return `Η αποστολή απέτυχε: ${error.message}`;
+/**
+ * Google's own sign-in button (an iframe from accounts.google.com, logo only), which
+ * opens Google's account chooser in a popup on our origin. `onUnavailable` when it
+ * can't work here, so the form shows the redirect button instead.
+ */
+function GoogleIdentityButton({
+  onToken,
+  onClick,
+  onFailed,
+  onUnavailable,
+}: {
+  onToken: (token: string, nonce: string) => void;
+  onClick: () => void;
+  onFailed: () => void;
+  onUnavailable: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const token = useEffectEvent(onToken);
+  const click = useEffectEvent(onClick);
+  const failed = useEffectEvent(onFailed);
+  const unavailable = useEffectEvent(onUnavailable);
+
+  useEffect(() => {
+    if (iosStandalone()) return unavailable();
+    let cancelled = false;
+    Promise.all([loadGoogleIdentity(), makeNonce()])
+      .then(([google, nonce]) => {
+        if (cancelled || !box.current) return;
+        google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          nonce: nonce.hashed,
+          callback: ({ credential }) => (credential ? token(credential, nonce.raw) : failed()),
+        });
+        google.accounts.id.renderButton(box.current, {
+          type: "icon",
+          theme: "outline",
+          size: "large",
+          shape: "rectangular",
+          locale: "el",
+          click_listener: () => click(),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) unavailable();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Same footprint as ProviderButton, so nothing moves when the iframe arrives.
+  return <div ref={box} className="flex h-11 w-16 items-center justify-center" />;
 }
 
 function ProviderButton({

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AgentUsage } from "@/lib/api/agent";
 import { forgetUser } from "@/lib/analytics";
+import { PASSWORD_PATH } from "@/lib/authMessages";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { usePlan } from "@/lib/plan";
 import { createClient } from "@/lib/supabase/client";
@@ -64,6 +65,16 @@ export function SettingsDialog({ user, onClose }: { user: User; onClose: () => v
 
         <Section title="Λογαριασμός">
           <Details user={user} />
+          <Link
+            href={`${PASSWORD_PATH}?next=/editor`}
+            // Closed first, as the privacy link below; data-leaves-page keeps never-saved code (Ide.tsx).
+            data-leaves-page
+            onClick={(e) => (deleting ? e.preventDefault() : dialog.current?.close())}
+            aria-disabled={deleting}
+            className="mt-2 inline-block text-xs text-accent hover:underline aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          >
+            Ορισμός ή αλλαγή κωδικού
+          </Link>
         </Section>
 
         <DeleteAccount deletion={deletion} setDeletion={setDeletion} />

@@ -25,6 +25,9 @@ export async function GET(request: Request) {
     const value = searchParams.get(key);
     if (value) failed.searchParams.set(key, value);
   }
+  // A dead reset link: back to the form that sends a new one.
+  const toPassword = next.startsWith("/password") && !next.includes("signup=1");
+  if (type === "recovery" || toPassword) failed.searchParams.set("mode", "reset");
 
   if (supabaseConfigured && (code || tokenHash)) {
     const supabase = await createClient();
