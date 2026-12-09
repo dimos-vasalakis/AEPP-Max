@@ -1,6 +1,10 @@
 // Themes the user makes in the Επεκτάσεις panel. A custom theme is a handful of
 // colors; the rest of the tokens in globals.css are derived from them here.
 // Server-safe: no React, no browser APIs.
+import { cutToChars } from "@/lib/text";
+
+/** The longest name a theme keeps (ThemeEditor's input stops there too). */
+export const MAX_THEME_NAME = 40;
 
 export const COLOR_FIELDS = [
   { key: "bg", label: "Φόντο editor" },
@@ -147,7 +151,7 @@ export function parseCustomThemes(raw: unknown): CustomTheme[] {
     if (!valid) continue;
     themes.push({
       id,
-      name: name.slice(0, 40) || "Δικό μου θέμα",
+      name: cutToChars(name, MAX_THEME_NAME) || "Δικό μου θέμα",
       colors: Object.fromEntries(COLOR_FIELDS.map(({ key }) => [key, given[key]])) as ThemeColors,
     });
     if (themes.length === MAX_CUSTOM_THEMES) break;
@@ -189,5 +193,5 @@ export function parseThemeCode(code: string): Pick<CustomTheme, "name" | "colors
   const colors = Object.fromEntries(
     COLOR_FIELDS.map(({ key }, i) => [key, `#${match[1].slice(i * 6, i * 6 + 6).toLowerCase()}`]),
   ) as ThemeColors;
-  return { name: name.trim().slice(0, 40) || "Δικό μου θέμα", colors };
+  return { name: cutToChars(name.trim(), MAX_THEME_NAME) || "Δικό μου θέμα", colors };
 }

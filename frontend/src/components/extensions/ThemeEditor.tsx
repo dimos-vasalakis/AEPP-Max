@@ -6,6 +6,7 @@ import {
   COLOR_FIELDS,
   type ColorKey,
   type CustomTheme,
+  MAX_THEME_NAME,
   newCustomId,
   type ThemeColors,
   themeVars,
@@ -60,7 +61,7 @@ export function ThemeEditor({ theme, onDone }: Props) {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          maxLength={40}
+          maxLength={MAX_THEME_NAME}
           placeholder="Δικό μου θέμα"
           className="mt-1 w-full rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-text outline-none focus:border-accent"
         />
