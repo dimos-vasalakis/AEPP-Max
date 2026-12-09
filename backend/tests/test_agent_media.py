@@ -1,6 +1,7 @@
 """Photos sent to the agent, and voice transcribed for it."""
 
 import base64
+import copy
 import uuid
 
 import pytest
@@ -120,3 +121,39 @@ def test_a_photo_only_conversation_is_titled_photo(
     [conversation] = db.added
     assert isinstance(conversation, Conversation) and conversation.title == "Φωτογραφία"
     assert sent == [[JPEG]]
+
+
+def photo_message(text: str) -> dict:
+    image = {"type": "input_image", "image_url": JPEG, "detail": "auto"}
+    return {"role": "user", "content": [{"type": "input_text", "text": text}, image]}
+
+
+def test_history_keeps_the_newest_two_photos() -> None:
+    from app.agent.session import KEPT_IMAGES, OLDER_PHOTO, older_photos_as_text
+
+    reply = {"role": "assistant", "content": "Εντάξει"}
+    items = [photo_message("α"), reply, photo_message("β"), reply, photo_message("γ")]
+    before = copy.deepcopy(items)
+    pruned = older_photos_as_text(items)  # type: ignore[arg-type]
+    assert KEPT_IMAGES == 2
+    assert pruned[0] == {
+        "role": "user",
+        "content": [
+            {"type": "input_text", "text": "α"},
+            {"type": "input_text", "text": OLDER_PHOTO},
+        ],
+    }
+    assert pruned[1:] == items[1:]
+    assert items == before  # the stored items are left alone
+
+
+def test_history_without_photos_is_unchanged() -> None:
+    from app.agent.session import older_photos_as_text
+
+    items = [
+        {"role": "user", "content": "Γεια"},
+        {"type": "function_call", "name": "run_program", "arguments": "{}", "call_id": "c"},
+        {"type": "function_call_output", "call_id": "c", "output": "ok"},
+        {"role": "assistant", "content": [{"type": "output_text", "text": "Εντάξει"}]},
+    ]
+    assert older_photos_as_text(items) == items  # type: ignore[arg-type]
