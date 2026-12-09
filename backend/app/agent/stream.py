@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict
 
 import anyio
-from agents import RunConfig, Runner, RunResultStreaming, Usage
+from agents import RunConfig, Runner, RunResultStreaming, TResponseInputItem, Usage
 from agents.memory import Session
 from openai.types.responses import ResponseTextDeltaEvent
 from sentry_sdk import logger as sentry_logger
@@ -44,8 +44,23 @@ def sse(event: str, data: object) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def agent_input(message: str, images: list[str]) -> str | list[TResponseInputItem]:
+    """The run's input: the message, or with photos one user message of the text and
+    the images (data URLs, checked in schemas/agent.py)."""
+    if not images:
+        return message
+    content: list = [{"type": "input_text", "text": message}] if message else []
+    content += [{"type": "input_image", "image_url": url, "detail": "auto"} for url in images]
+    return [{"role": "user", "content": content}]
+
+
 def report_reply(
-    outcome: str, context: AgentContext, usage: Usage, run_config: RunConfig | None, started: float
+    outcome: str,
+    context: AgentContext,
+    usage: Usage,
+    run_config: RunConfig | None,
+    started: float,
+    images: int = 0,
 ) -> None:
     """A Sentry log and metrics per reply, to see what replies cost, how long they take
     and how they end. Counts and timings only: never the message, the code or the
@@ -75,6 +90,7 @@ def report_reply(
             "agent.code_writes": context.writes,
             "agent.language": context.language,
             "agent.approve": context.approve,
+            "agent.images": images,
             "duration_ms": duration_ms,
         },
     )
@@ -88,9 +104,12 @@ async def stream_reply(
     on_usage: Callable[[Usage], Awaitable[None]] | None = None,
     run_config: RunConfig | None = None,
     budget: int | None = None,
+    images: list[str] | None = None,
 ) -> AsyncIterator[str]:
     """`budget`: the tokens left of the student's day (None: no limit). Once the reply
-    has used them it stops before its next model call (agent/usage.py)."""
+    has used them it stops before its next model call (agent/usage.py). `images`: the
+    photos sent with the message, as data URLs."""
+    images = images or []
     started = time.monotonic()
     outcome = "cancelled"  # unless it gets to the end: the student left or pressed Esc
     result: RunResultStreaming | None = None
@@ -100,7 +119,7 @@ async def stream_reply(
         yield sse("conversation", {"id": str(conversation_id)})
         result = Runner.run_streamed(
             get_agent(),
-            message,
+            agent_input(message, images),
             context=context,
             session=session,
             max_turns=get_settings().agent_max_turns,
@@ -137,7 +156,7 @@ async def stream_reply(
             result.cancel()
             # Never in the way of the usage write below (an SDK upgrade renaming a field).
             with contextlib.suppress(Exception):
-                report_reply(outcome, context, usage, run_config, started)
+                report_reply(outcome, context, usage, run_config, started, len(images))
         if on_usage is not None:
             # Count what was spent, even on a disconnect: shielded, or the cancelled
             # request would cancel this write too. Bounded, so a stuck database

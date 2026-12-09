@@ -37,6 +37,8 @@ NEXT_RESET = text(
 
 # Charged for every message before it runs; about what a short reply costs.
 MESSAGE_TOKENS = 1_000
+# Charged for a voice recording before it's transcribed: about 20 s of speech.
+TRANSCRIBE_TOKENS = 200
 
 
 async def read_usage(db: AsyncSession, user_id: uuid.UUID) -> tuple[int, int, datetime]:
@@ -54,12 +56,25 @@ async def reserve_message(db: AsyncSession, user_id: uuid.UUID, limit: int) -> i
     """Charge a message up front if today's total is still under `limit`, and return
     the new total (None: over the limit). Atomic: the upsert locks the row, so
     concurrent messages see each other's charges. The caller's commit makes it count."""
-    stmt = insert(AgentUsage).values(user_id=user_id, day=TODAY, tokens=MESSAGE_TOKENS, messages=1)
+    return await _reserve(db, user_id, limit, MESSAGE_TOKENS, messages=1)
+
+
+async def reserve_tokens(
+    db: AsyncSession, user_id: uuid.UUID, limit: int, tokens: int
+) -> int | None:
+    """As `reserve_message`, for work that isn't a message (a voice transcription)."""
+    return await _reserve(db, user_id, limit, tokens, messages=0)
+
+
+async def _reserve(
+    db: AsyncSession, user_id: uuid.UUID, limit: int, tokens: int, messages: int
+) -> int | None:
+    stmt = insert(AgentUsage).values(user_id=user_id, day=TODAY, tokens=tokens, messages=messages)
     stmt = stmt.on_conflict_do_update(
         index_elements=[AgentUsage.user_id, AgentUsage.day],
         set_={
-            "tokens": AgentUsage.tokens + MESSAGE_TOKENS,
-            "messages": AgentUsage.messages + 1,
+            "tokens": AgentUsage.tokens + tokens,
+            "messages": AgentUsage.messages + messages,
         },
         where=AgentUsage.tokens < limit,
     ).returning(AgentUsage.tokens)
@@ -71,10 +86,18 @@ async def record_usage(user_id: uuid.UUID, reserved: int, usage: Usage) -> None:
     own session (the request's is gone by then); a failure is logged, not raised.
     Without a daily limit nothing was reserved, so the message is counted here."""
     extra = max(usage.input_tokens + usage.output_tokens - reserved, 0)
-    messages = 1 if reserved == 0 else 0
-    if extra == 0 and messages == 0:
+    await _add(user_id, extra, 1 if reserved == 0 else 0)
+
+
+async def record_tokens(user_id: uuid.UUID, tokens: int) -> None:
+    """Add tokens spent outside a reply (a transcription beyond its charge)."""
+    await _add(user_id, tokens, 0)
+
+
+async def _add(user_id: uuid.UUID, tokens: int, messages: int) -> None:
+    if tokens == 0 and messages == 0:
         return
-    stmt = insert(AgentUsage).values(user_id=user_id, day=TODAY, tokens=extra, messages=messages)
+    stmt = insert(AgentUsage).values(user_id=user_id, day=TODAY, tokens=tokens, messages=messages)
     stmt = stmt.on_conflict_do_update(
         index_elements=[AgentUsage.user_id, AgentUsage.day],
         set_={
@@ -106,16 +129,37 @@ def start_reply(user_id: uuid.UUID) -> float | None:
     """Take the student's one reply slot: its token for `end_reply`, or None if a
     reply of theirs is still running (another tab, a script). One at a time, or
     parallel messages would each spend up to the day's limit before any is recorded."""
-    if replying(user_id):
-        return None
-    _replying[user_id] = token = time.monotonic()
-    return token
+    return _take(_replying, user_id)
 
 
 def end_reply(user_id: uuid.UUID, token: float) -> None:
+    _free(_replying, user_id, token)
+
+
+# Students with a voice recording being transcribed: one at a time, as replies.
+_transcribing: dict[uuid.UUID, float] = {}
+
+
+def start_transcribing(user_id: uuid.UUID) -> float | None:
+    return _take(_transcribing, user_id)
+
+
+def end_transcribing(user_id: uuid.UUID, token: float) -> None:
+    _free(_transcribing, user_id, token)
+
+
+def _take(slots: dict[uuid.UUID, float], user_id: uuid.UUID) -> float | None:
+    started = slots.get(user_id)
+    if started is not None and time.monotonic() - started < REPLY_SLOT_SECONDS:
+        return None
+    slots[user_id] = token = time.monotonic()
+    return token
+
+
+def _free(slots: dict[uuid.UUID, float], user_id: uuid.UUID, token: float) -> None:
     # Only its own slot: a stale one may have been taken over since.
-    if _replying.get(user_id) == token:
-        del _replying[user_id]
+    if slots.get(user_id) == token:
+        del slots[user_id]
 
 
 class OverBudget(Exception):

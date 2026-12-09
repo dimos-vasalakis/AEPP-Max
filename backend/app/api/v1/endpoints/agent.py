@@ -1,8 +1,11 @@
+import logging
+import time
 from typing import Annotated
 
 from agents import ModelSettings, RunConfig, Usage
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
+from openai import APIError, APITimeoutError
 from openai.types.shared import Reasoning
 from sentry_sdk import logger as sentry_logger
 from sentry_sdk import metrics
@@ -12,14 +15,20 @@ from sqlalchemy.orm import undefer
 from app.agent.context import AgentContext
 from app.agent.session import conversation_session
 from app.agent.stream import stream_reply
+from app.agent.transcribe import MAX_AUDIO_BYTES, AudioTypeError, extension, transcribe
 from app.agent.usage import (
     MESSAGE_TOKENS,
+    TRANSCRIBE_TOKENS,
     end_reply,
+    end_transcribing,
     read_usage,
+    record_tokens,
     record_usage,
     replying,
     reserve_message,
+    reserve_tokens,
     start_reply,
+    start_transcribing,
 )
 from app.api.v1.endpoints.programs import owned_program
 from app.core.config import get_settings, is_unset
@@ -27,7 +36,9 @@ from app.core.db import DbSession, has_migration
 from app.core.plans import plan_for
 from app.core.security import CurrentUserDep
 from app.models import Conversation
-from app.schemas.agent import AgentUsageOut, ChatRequest
+from app.schemas.agent import AgentUsageOut, ChatRequest, TranscriptOut
+
+logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -103,7 +114,9 @@ async def chat(
             conversation.updated_at = func.now()
     if conversation is None:
         conversation = Conversation(
-            user_id=user.id, program_id=body.program_id, title=body.message[:80]
+            user_id=user.id,
+            program_id=body.program_id,
+            title=body.message.strip()[:80] or "Φωτογραφία",
         )
         if knows_model:
             conversation.model = plan.model
@@ -143,7 +156,65 @@ async def chat(
             run_config=run_config,
             # What was left of the day before this message's charge.
             budget=None if total is None else limit - total + reserved,
+            images=body.images,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/transcribe")
+async def transcribe_voice(
+    audio: UploadFile, user: CurrentUserDep, _: AgentReady, db: DbSession
+) -> TranscriptOut:
+    """A voice recording's text, for the student to check in the message box and send.
+    Charged to the daily limit like a message (without counting as one); the audio is
+    never stored (agent/transcribe.py)."""
+    if not await has_migration(db, "0003"):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Agent needs migration 0003")
+    content_type = audio.content_type or ""
+    try:
+        extension(content_type)
+    except AudioTypeError:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Unsupported audio type"
+        ) from None
+    data = await audio.read(MAX_AUDIO_BYTES + 1)
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Recording too long")
+    # One at a time, so parallel uploads can't each pass the limit check below.
+    slot = start_transcribing(user.id)
+    if slot is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A transcription is already running")
+    started = time.monotonic()
+    outcome = "error"
+    try:
+        limit = (await plan_for(db, user.id)).daily_tokens
+        reserved = TRANSCRIBE_TOKENS if limit > 0 else 0
+        if reserved and await reserve_tokens(db, user.id, limit, reserved) is None:
+            outcome = "limit"
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Daily agent limit reached")
+        await db.commit()
+        try:
+            text, tokens = await transcribe(data, content_type)
+        except APITimeoutError:
+            outcome = "timeout"
+            raise HTTPException(
+                status.HTTP_504_GATEWAY_TIMEOUT, "Η μεταγραφή άργησε πολύ. Δοκίμασε ξανά."
+            ) from None
+        except APIError:
+            logger.exception("Transcription failed")
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "Η μεταγραφή απέτυχε. Δοκίμασε ξανά."
+            ) from None
+        await record_tokens(user.id, max(tokens - reserved, 0))
+        outcome = "done"
+        return TranscriptOut(text=text)
+    finally:
+        end_transcribing(user.id, slot)
+        # Counts and timings only: never the audio or its text (/privacy).
+        metrics.count("agent.transcribe", 1, attributes={"outcome": outcome})
+        duration_ms = round((time.monotonic() - started) * 1000)
+        metrics.distribution(
+            "agent.transcribe.duration", duration_ms, "millisecond", {"outcome": outcome}
+        )

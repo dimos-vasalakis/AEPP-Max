@@ -12,12 +12,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AgentMode, streamChat } from "@/lib/api/agent";
+import { type AgentMode, streamChat, transcribe } from "@/lib/api/agent";
 import { track } from "@/lib/analytics";
 import { PanelConfirm } from "@/components/Confirm";
+import { MicIcon, PaperclipIcon, PhotoStrip } from "@/components/agent/Photos";
 import { ApiError } from "@/lib/api/client";
 import type { Language } from "@/lib/glossa/types";
 import { lineDiff } from "@/lib/lineDiff";
+import { MAX_IMAGES, pastedImages, shrinkImage } from "@/lib/media/image";
+import { insertSpoken } from "@/lib/media/text";
+import { useRecorder } from "@/lib/media/useRecorder";
 import {
   type Effort,
   EFFORTS,
@@ -37,7 +41,7 @@ type Part =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; detail?: string; proposal?: Proposal };
 type Message =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; images?: string[] }
   | { role: "assistant"; parts: Part[] }
   | { role: "note"; text: string };
 
@@ -193,6 +197,19 @@ export function AgentPanel({
   const [pick, setPick] = useState(0);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
+  // Photos for the next message (JPEG data URLs); `photosNow` so a batch being shrunk
+  // sees the ones added before it.
+  const [photos, setPhotosState] = useState<string[]>([]);
+  const photosNow = useRef<string[]>([]);
+  const setPhotos = useCallback((next: string[]) => {
+    photosNow.current = next;
+    setPhotosState(next);
+  }, []);
+  // Also after a reset during render (another account, below).
+  useLayoutEffect(() => {
+    photosNow.current = photos;
+  }, [photos]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The Νέα button asks first, centered over this panel.
@@ -216,6 +233,8 @@ export function AgentPanel({
     setChatUser(user?.id);
     setMessages([]);
     setConversationId(null);
+    // A photo attached by the last account (a shared computer) isn't this one's to send.
+    setPhotosState([]);
   }
   // A new plan is a new model, which may not read the old one's encrypted reasoning: a
   // new conversation, said in the chat. Only between two plans read from the server,
@@ -314,18 +333,71 @@ export function AgentPanel({
     });
   }
 
+  // 🎤: the recording's text goes into the box where the cursor is, for the student
+  // to check and send; it's never sent by itself.
+  const recorder = useRecorder({
+    onAudio: async (audio) => {
+      let spoken: string;
+      try {
+        spoken = await transcribe(audio);
+      } catch (err) {
+        note(transcribeFailure(err, plan.plan === "free" && plan.can_buy));
+        if (err instanceof ApiError && err.status === 429 && user) void refreshPlan(user.id);
+        return;
+      }
+      if (!spoken) {
+        note("Δεν ακούστηκε τίποτα. Δοκίμασε ξανά, πιο κοντά στο μικρόφωνο.");
+        return;
+      }
+      const box = input.current;
+      const start = box?.selectionStart ?? draft.length;
+      const end = box?.selectionEnd ?? draft.length;
+      const next = insertSpoken(box?.value ?? draft, start, end, spoken);
+      setDraft(next.text);
+      requestAnimationFrame(() => {
+        box?.focus();
+        box?.setSelectionRange(next.cursor, next.cursor);
+      });
+    },
+    onError: (text) => note(text),
+  });
+
+  /** Shrinks picked, pasted or dropped images and attaches them, up to MAX_IMAGES. */
+  async function attach(files: File[]) {
+    let unreadable = false;
+    let tooMany = false;
+    for (const file of files) {
+      if (photosNow.current.length >= MAX_IMAGES) {
+        tooMany = true;
+        break;
+      }
+      try {
+        const url = await shrinkImage(file);
+        if (photosNow.current.length >= MAX_IMAGES) tooMany = true;
+        else setPhotos([...photosNow.current, url]);
+      } catch {
+        unreadable = true;
+      }
+    }
+    if (unreadable) note("Δεν μπορώ να ανοίξω αυτή την εικόνα. Δοκίμασε JPG ή PNG.");
+    if (tooMany) note(`Έως ${MAX_IMAGES} φωτογραφίες σε κάθε μήνυμα.`);
+  }
+
   async function send(e: FormEvent) {
     e.preventDefault();
     // A NUL pasted from somewhere: the backend refuses it, and it means nothing here.
     const message = draft.replaceAll("\0", "").trim();
+    // Photos stay attached through a command, for the message after it.
     if (message.startsWith("/")) {
       setDraft("");
       runCommand(message);
       return;
     }
+    const images = photos;
     // `user` is undefined while sign-in loads, and there is no token to send yet.
-    if (!message || busy || !user) return;
+    if ((!message && images.length === 0) || busy || !user) return;
     setDraft("");
+    setPhotos([]);
     setBusy(true);
     atBottom.current = true;
     const writing = mode === "agent";
@@ -342,7 +414,7 @@ export function AgentPanel({
     track("agent_message", { mode });
     setMessages((ms) => [
       ...ms,
-      { role: "user", text: message },
+      { role: "user", text: message, images },
       { role: "assistant", parts: [] },
     ]);
     const controller = new AbortController();
@@ -351,6 +423,7 @@ export function AgentPanel({
       const request = {
         conversation_id: conversationId,
         message,
+        images,
         code,
         language,
         mode,
@@ -413,12 +486,14 @@ export function AgentPanel({
         );
         setConversationId(null);
         setDraft((d) => d || message);
+        if (photosNow.current.length === 0) setPhotos(images);
       } else {
         if (!accepted) usedAgent.current = usedBefore; // never reached the agent: nothing ran
         appendText(failureText(err, plan.plan === "free" && plan.can_buy));
         // Another reply was still running, or it was too long: give the message back.
         if (err instanceof ApiError && GIVEN_BACK.includes(err.status)) {
           setDraft((d) => d || message);
+          if (photosNow.current.length === 0) setPhotos(images);
         }
         // Refused for the plan (effort, limit): the plan here may be out of date.
         if (err instanceof ApiError && (err.status === 403 || err.status === 429)) {
@@ -572,6 +647,11 @@ export function AgentPanel({
             m.role === "user" ? (
               <Line key={i} mark=">" className="text-muted">
                 {m.text}
+                {m.images && m.images.length > 0 && (
+                  <div className={m.text ? "mt-1.5" : ""}>
+                    <PhotoStrip photos={m.images} />
+                  </div>
+                )}
               </Line>
             ) : m.role === "note" ? (
               <Line key={i} mark="⎿" className="text-muted">
@@ -625,7 +705,20 @@ export function AgentPanel({
       )}
 
       {user !== null && (
-        <form onSubmit={send} className="relative shrink-0 px-3 pt-2 pb-2">
+        <form
+          onSubmit={send}
+          // A photo dropped anywhere on the box is attached.
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+            if (files.length === 0) return;
+            e.preventDefault();
+            void attach(files);
+          }}
+          className="relative shrink-0 px-3 pt-2 pb-2"
+        >
           {commands.length > 0 && (
             <ul
               role="listbox"
@@ -652,6 +745,23 @@ export function AgentPanel({
               ))}
             </ul>
           )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = ""; // the same photo can be picked again
+              void attach(files);
+            }}
+          />
+          {photos.length > 0 && (
+            <div className="mb-2 px-1 pt-1.5">
+              <PhotoStrip photos={photos} onRemove={(i) => setPhotos(photos.filter((_, j) => j !== i))} />
+            </div>
+          )}
           <div className="flex gap-2 rounded-md border border-border px-2.5 py-2 focus-within:border-muted">
             <span className="text-muted select-none" aria-hidden>
               &gt;
@@ -662,6 +772,13 @@ export function AgentPanel({
               onChange={(e) => {
                 setDraft(e.target.value);
                 setPick(0);
+              }}
+              // A pasted screenshot or photo is attached; pasted text is pasted as usual.
+              onPaste={(e) => {
+                const files = pastedImages(e.clipboardData);
+                if (files.length === 0) return;
+                e.preventDefault();
+                void attach(files);
               }}
               onKeyDown={(e) => {
                 if (commands.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -681,6 +798,9 @@ export function AgentPanel({
                     setDraft("");
                     runCommand(chosen.name);
                   } else setDraft(commands[picked].name);
+                } else if (e.key === "Escape" && recorder.state === "recording") {
+                  e.preventDefault();
+                  recorder.cancel();
                 } else if (e.key === "Escape" && busy) {
                   e.preventDefault();
                   abort.current?.abort();
@@ -696,10 +816,57 @@ export function AgentPanel({
                 }
               }}
               rows={1}
-              placeholder={current.placeholder}
+              placeholder={recorder.state === "transcribing" ? "Μεταγραφή…" : current.placeholder}
               aria-label="Μήνυμα προς τον agent"
               className="max-h-40 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-muted/70"
             />
+            {recorder.state === "recording" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={recorder.cancel}
+                  aria-label="Ακύρωση ηχογράφησης"
+                  title="Ακύρωση (Esc)"
+                  className="self-end text-muted hover:text-text"
+                >
+                  ×
+                </button>
+                <button
+                  type="button"
+                  onClick={recorder.stop}
+                  aria-label="Τέλος ηχογράφησης"
+                  title="Τέλος: το κείμενο μπαίνει στο πλαίσιο"
+                  className="flex items-center gap-1 self-end text-accent tabular-nums"
+                >
+                  <span className="animate-pulse" aria-hidden>
+                    ●
+                  </span>
+                  {Math.floor(recorder.seconds / 60)}:{String(recorder.seconds % 60).padStart(2, "0")}
+                </button>
+              </>
+            ) : (
+              recorder.supported && (
+                <button
+                  type="button"
+                  onClick={() => void recorder.start()}
+                  disabled={recorder.state === "transcribing"}
+                  aria-label="Φωνητικό μήνυμα"
+                  title="Πες την ερώτησή σου· το κείμενο μπαίνει στο πλαίσιο"
+                  className="self-end pb-0.5 text-muted hover:text-text disabled:animate-pulse"
+                >
+                  <MicIcon />
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              aria-label="Φωτογραφία"
+              title="Φωτογραφία της άσκησης (ή επικόλληση, ή σύρε την εδώ)"
+              className="self-end pb-0.5 text-muted hover:text-text"
+            >
+              <PaperclipIcon />
+            </button>
             {/* Phones have no Esc and may not send on Enter: a button for both. */}
             {busy ? (
               <button
@@ -714,7 +881,7 @@ export function AgentPanel({
             ) : (
               <button
                 type="submit"
-                disabled={!draft.trim() || !user}
+                disabled={(!draft.trim() && photos.length === 0) || !user}
                 aria-label="Αποστολή"
                 title="Αποστολή (Enter)"
                 className="self-end text-accent disabled:text-muted disabled:opacity-50"
@@ -759,7 +926,7 @@ export function AgentPanel({
 
 // schemas/agent.py's limits (FastAPI's detail is JSON that quotes the whole message).
 const TOO_LONG =
-  "Το μήνυμα ή ο κώδικας είναι πολύ μεγάλα για τον βοηθό (έως 4.000 χαρακτήρες το μήνυμα, 50.000 ο κώδικας). Το μήνυμά σου είναι πάλι στο πλαίσιο, για να το στείλεις όταν χωρούν.";
+  "Το μήνυμα, οι φωτογραφίες ή ο κώδικας είναι πολύ μεγάλα για τον βοηθό (έως 4.000 χαρακτήρες το μήνυμα, 50.000 ο κώδικας). Το μήνυμά σου είναι πάλι στο πλαίσιο, για να το στείλεις όταν χωρούν.";
 // Worth sending again, so the student doesn't lose what they wrote.
 const GIVEN_BACK = [409, 413, 422];
 
@@ -781,6 +948,22 @@ function failureText(err: unknown, offerDiamond: boolean): string {
   return status === 429 && offerDiamond
     ? `${known} Με το Diamond 💎 το όριο είναι πολύ μεγαλύτερο (μενού λογαριασμού → Diamond).`
     : known;
+}
+
+// Why a recording couldn't become text, by /agent/transcribe's status.
+const TRANSCRIBE_FAILURES: Record<number, string> = {
+  409: "Η προηγούμενη ηχογράφηση μεταγράφεται ακόμα. Δοκίμασε σε λίγο.",
+  413: "Η ηχογράφηση είναι πολύ μεγάλη. Δοκίμασε πιο σύντομη (έως 2 λεπτά).",
+  415: "Ο browser σου ηχογραφεί σε μορφή που δεν υποστηρίζεται. Δοκίμασε άλλον browser.",
+};
+
+function transcribeFailure(err: unknown, offerDiamond: boolean): string {
+  const status = err instanceof ApiError ? err.status : 0;
+  if (TRANSCRIBE_FAILURES[status]) return TRANSCRIBE_FAILURES[status];
+  // The server's own Greek message (a timeout, OpenAI failing).
+  if (status === 502 || status === 504) return (err as ApiError).message;
+  if (status in FAILURES) return failureText(err, offerDiamond);
+  return "Δεν ήταν δυνατή η μεταγραφή. Δοκίμασε ξανά.";
 }
 
 /** One transcript line with its marker hanging in the left column, as in Claude Code. */
