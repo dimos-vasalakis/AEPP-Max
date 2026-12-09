@@ -716,6 +716,14 @@ class TestHugeValues:
         assert output(f"  x <- {padded}\n  ΓΡΑΨΕ x", decl) == ["7"]
         assert output("  ΔΙΑΒΑΣΕ x\n  ΓΡΑΨΕ x", decl, ["-" + padded]) == ["-7"]
 
+    def test_only_ascii_digits_are_numbers(self) -> None:
+        for decl in ("ΑΚΕΡΑΙΕΣ: x", "ΠΡΑΓΜΑΤΙΚΕΣ: x"):
+            for typed in ("٣", "３", "٣.٥"):
+                result = run(program("  ΔΙΑΒΑΣΕ x", f"ΜΕΤΑΒΛΗΤΕΣ\n  {decl}"), [typed])
+                assert result.status == "error", (decl, typed)
+        source = "Αλγόριθμος Α\nΔιάβασε x\nΕμφάνισε x\nΤέλος Α"
+        assert run(source, ["٣"], language="pseudocode").output == ["٣"]  # text, not 3
+
     def test_algorithm_data_too(self) -> None:
         source = "Αλγόριθμος Α\nΔεδομένα // x //\nΕμφάνισε x / 2\nΤέλος Α"
         result = run(source, ["9" * 400], language="pseudocode")

@@ -31,6 +31,12 @@ describe("copyTitle", () => {
     expect(copyTitle("Εμβαδόν")).toBe("Αντίγραφο του Εμβαδόν");
     expect(copyTitle("α".repeat(MAX_TITLE))).toHaveLength(MAX_TITLE);
   });
+
+  it("never cuts an emoji in half", () => {
+    const copy = copyTitle("α".repeat(MAX_TITLE - 15) + "😀😀");
+    expect(Array.from(copy)).toHaveLength(MAX_TITLE);
+    expect(copy.endsWith("😀")).toBe(true);
+  });
 });
 
 describe("matchesSearch", () => {
