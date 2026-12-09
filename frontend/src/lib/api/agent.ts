@@ -8,7 +8,10 @@ export type AgentMode = "ask" | "agent";
 export type ChatRequest = {
   conversation_id: string | null;
   program_id?: string | null;
+  /** May be empty when there are images. */
   message: string;
+  /** Photos sent with the message: JPEG data URLs (lib/media/image.ts). */
+  images?: string[];
   code: string;
   /** Which the editor holds: a ΓΛΩΣΣΑ program or a ψευδογλώσσα algorithm. */
   language?: Language;
@@ -59,4 +62,20 @@ export async function* streamChat(
       yield { type: message.event, ...JSON.parse(message.data) } as AgentEvent;
     }
   }
+}
+
+/** POST /agent/transcribe: a voice recording's text, for the message box. */
+export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<string> {
+  const headers = await apiHeaders();
+  headers.delete("Content-Type"); // the browser sets multipart's, with its boundary
+  const body = new FormData();
+  body.append("audio", audio, "speech");
+  const res = await fetch(`${API_URL}/api/v1/agent/transcribe`, {
+    method: "POST",
+    headers,
+    body,
+    signal,
+  });
+  if (!res.ok) throw await errorFrom(res);
+  return ((await res.json()) as { text: string }).text;
 }
