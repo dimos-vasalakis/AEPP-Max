@@ -1,15 +1,10 @@
 // Saved programs: the pure helpers behind «Τα προγράμματά μου» (lib/api/programs.ts calls the API).
 import { normalizeWord } from "@/lib/glossa/vocabulary";
 import type { Language } from "@/lib/glossa/types";
+import { cutToChars } from "@/lib/text";
 
 /** The backend's limit on a title (schemas/program.py). */
 export const MAX_TITLE = 120;
-
-/** At most MAX_TITLE characters, as the backend counts them (code points): a cut
- * through an emoji would leave half of it, which the API refuses (422). */
-function fit(title: string): string {
-  return Array.from(title).slice(0, MAX_TITLE).join("");
-}
 
 /**
  * The name the code gives itself, as a title to save it under: `ΠΡΟΓΡΑΜΜΑ Εμβαδόν`
@@ -23,14 +18,14 @@ export function titleFromCode(code: string, language: Language): string {
     if (!line || line.startsWith("!")) continue;
     const [first, name] = line.split(/\s+/);
     if (normalizeWord(first) !== header || !name) return "";
-    return fit(name);
+    return cutToChars(name, MAX_TITLE);
   }
   return "";
 }
 
 /** «Αντίγραφο του …», cut to fit. */
 export function copyTitle(title: string): string {
-  return fit(`Αντίγραφο του ${title}`);
+  return cutToChars(`Αντίγραφο του ${title}`, MAX_TITLE);
 }
 
 /** Search ignores case and accents, as autocomplete does. */

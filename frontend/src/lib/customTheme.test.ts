@@ -3,6 +3,7 @@ import {
   BASE_COLORS,
   customThemesCss,
   isDarkColors,
+  MAX_THEME_NAME,
   parseCustomThemes,
   parseThemeCode,
   themeCode,
@@ -52,6 +53,15 @@ describe("theme codes", () => {
     expect(parseThemeCode(code.replace(/^AEPP1/, "AEPP2"))).toBeNull();
     expect(parseThemeCode(code.replace(/\.[^.]*$/, ".}{;"))).toBeNull();
     expect(parseThemeCode("γεια")).toBeNull();
+  });
+
+  it("never cut an emoji in half when they cut a long name", () => {
+    const name = "α".repeat(MAX_THEME_NAME - 1) + "🌙🌙";
+    const parsed = parseThemeCode(themeCode({ name, colors: BASE_COLORS.dark }))?.name ?? "";
+    expect(Array.from(parsed)).toHaveLength(MAX_THEME_NAME);
+    expect(parsed.endsWith("🌙")).toBe(true);
+    const stored = parseCustomThemes([{ id: "custom-a1", name, colors: BASE_COLORS.dark }]);
+    expect(stored[0]?.name).toBe(parsed);
   });
 
   it("give a nameless code the default name", () => {
