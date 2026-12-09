@@ -12,14 +12,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AgentMode, streamChat } from "@/lib/api/agent";
+import { type AgentMode, streamChat, transcribe } from "@/lib/api/agent";
 import { track } from "@/lib/analytics";
 import { PanelConfirm } from "@/components/Confirm";
-import { PaperclipIcon, PhotoStrip } from "@/components/agent/Photos";
+import { MicIcon, PaperclipIcon, PhotoStrip } from "@/components/agent/Photos";
 import { ApiError } from "@/lib/api/client";
 import type { Language } from "@/lib/glossa/types";
 import { lineDiff } from "@/lib/lineDiff";
 import { MAX_IMAGES, shrinkImage } from "@/lib/media/image";
+import { insertSpoken } from "@/lib/media/text";
+import { useRecorder } from "@/lib/media/useRecorder";
 import {
   type Effort,
   EFFORTS,
@@ -324,6 +326,35 @@ export function AgentPanel({
         : [...parts, { kind: "text", text }];
     });
   }
+
+  // 🎤: the recording's text goes into the box where the cursor is, for the student
+  // to check and send; it's never sent by itself.
+  const recorder = useRecorder({
+    onAudio: async (audio) => {
+      let spoken: string;
+      try {
+        spoken = await transcribe(audio);
+      } catch (err) {
+        note(transcribeFailure(err, plan.plan === "free" && plan.can_buy));
+        if (err instanceof ApiError && err.status === 429 && user) void refreshPlan(user.id);
+        return;
+      }
+      if (!spoken) {
+        note("Δεν ακούστηκε τίποτα. Δοκίμασε ξανά, πιο κοντά στο μικρόφωνο.");
+        return;
+      }
+      const box = input.current;
+      const start = box?.selectionStart ?? draft.length;
+      const end = box?.selectionEnd ?? draft.length;
+      const next = insertSpoken(box?.value ?? draft, start, end, spoken);
+      setDraft(next.text);
+      requestAnimationFrame(() => {
+        box?.focus();
+        box?.setSelectionRange(next.cursor, next.cursor);
+      });
+    },
+    onError: (text) => note(text),
+  });
 
   /** Shrinks picked, pasted or dropped images and attaches them, up to MAX_IMAGES. */
   async function attach(files: File[]) {
@@ -761,6 +792,9 @@ export function AgentPanel({
                     setDraft("");
                     runCommand(chosen.name);
                   } else setDraft(commands[picked].name);
+                } else if (e.key === "Escape" && recorder.state === "recording") {
+                  e.preventDefault();
+                  recorder.cancel();
                 } else if (e.key === "Escape" && busy) {
                   e.preventDefault();
                   abort.current?.abort();
@@ -776,10 +810,48 @@ export function AgentPanel({
                 }
               }}
               rows={1}
-              placeholder={current.placeholder}
+              placeholder={recorder.state === "transcribing" ? "Μεταγραφή…" : current.placeholder}
               aria-label="Μήνυμα προς τον agent"
               className="max-h-40 min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-muted/70"
             />
+            {recorder.state === "recording" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={recorder.cancel}
+                  aria-label="Ακύρωση ηχογράφησης"
+                  title="Ακύρωση (Esc)"
+                  className="self-end text-muted hover:text-text"
+                >
+                  ×
+                </button>
+                <button
+                  type="button"
+                  onClick={recorder.stop}
+                  aria-label="Τέλος ηχογράφησης"
+                  title="Τέλος: το κείμενο μπαίνει στο πλαίσιο"
+                  className="flex items-center gap-1 self-end text-accent tabular-nums"
+                >
+                  <span className="animate-pulse" aria-hidden>
+                    ●
+                  </span>
+                  {Math.floor(recorder.seconds / 60)}:{String(recorder.seconds % 60).padStart(2, "0")}
+                </button>
+              </>
+            ) : (
+              recorder.supported && (
+                <button
+                  type="button"
+                  onClick={() => void recorder.start()}
+                  disabled={recorder.state === "transcribing"}
+                  aria-label="Φωνητικό μήνυμα"
+                  title="Πες την ερώτησή σου· το κείμενο μπαίνει στο πλαίσιο"
+                  className="self-end pb-0.5 text-muted hover:text-text disabled:animate-pulse"
+                >
+                  <MicIcon />
+                </button>
+              )
+            )}
             <button
               type="button"
               onClick={() => fileInput.current?.click()}
@@ -870,6 +942,22 @@ function failureText(err: unknown, offerDiamond: boolean): string {
   return status === 429 && offerDiamond
     ? `${known} Με το Diamond 💎 το όριο είναι πολύ μεγαλύτερο (μενού λογαριασμού → Diamond).`
     : known;
+}
+
+// Why a recording couldn't become text, by /agent/transcribe's status.
+const TRANSCRIBE_FAILURES: Record<number, string> = {
+  409: "Η προηγούμενη ηχογράφηση μεταγράφεται ακόμα. Δοκίμασε σε λίγο.",
+  413: "Η ηχογράφηση είναι πολύ μεγάλη. Δοκίμασε πιο σύντομη (έως 2 λεπτά).",
+  415: "Ο browser σου ηχογραφεί σε μορφή που δεν υποστηρίζεται. Δοκίμασε άλλον browser.",
+};
+
+function transcribeFailure(err: unknown, offerDiamond: boolean): string {
+  const status = err instanceof ApiError ? err.status : 0;
+  if (TRANSCRIBE_FAILURES[status]) return TRANSCRIBE_FAILURES[status];
+  // The server's own Greek message (a timeout, OpenAI failing).
+  if (status === 502 || status === 504) return (err as ApiError).message;
+  if (status in FAILURES) return failureText(err, offerDiamond);
+  return "Δεν ήταν δυνατή η μεταγραφή. Δοκίμασε ξανά.";
 }
 
 /** One transcript line with its marker hanging in the left column, as in Claude Code. */
