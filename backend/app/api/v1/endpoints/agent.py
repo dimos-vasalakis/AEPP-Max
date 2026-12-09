@@ -103,7 +103,9 @@ async def chat(
             conversation.updated_at = func.now()
     if conversation is None:
         conversation = Conversation(
-            user_id=user.id, program_id=body.program_id, title=body.message[:80]
+            user_id=user.id,
+            program_id=body.program_id,
+            title=body.message.strip()[:80] or "Φωτογραφία",
         )
         if knows_model:
             conversation.model = plan.model
@@ -143,6 +145,7 @@ async def chat(
             run_config=run_config,
             # What was left of the day before this message's charge.
             budget=None if total is None else limit - total + reserved,
+            images=body.images,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
