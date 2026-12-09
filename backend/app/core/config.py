@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # limit counts them). "" = the API's default, which is no reasoning for gpt-5.6-*.
     openai_reasoning_effort: Literal["", "none", "low", "medium", "high"] = "low"
     agent_max_turns: int = 12
+    # Turns a student's recorded voice into the message box's text (agent/transcribe.py).
+    openai_transcribe_model: str = "gpt-4o-mini-transcribe"
     # Agent tokens (input + output) per student per day, Athens time. 0 = no limit
     # (negative is refused at startup). A message costs about 1-4k tokens, more as
     # a conversation grows, and at least 1k (agent/usage.py).

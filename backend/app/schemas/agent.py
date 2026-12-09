@@ -59,3 +59,9 @@ class AgentUsageOut(BaseModel):
     messages: int
     limit: int  # tokens a day; 0 means no limit
     resets_at: datetime  # the next midnight, Athens time
+
+
+class TranscriptOut(BaseModel):
+    """A voice recording's text (POST /agent/transcribe)."""
+
+    text: str

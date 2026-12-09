@@ -157,3 +157,115 @@ def test_history_without_photos_is_unchanged() -> None:
         {"role": "assistant", "content": [{"type": "output_text", "text": "Εντάξει"}]},
     ]
     assert older_photos_as_text(items) == items  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def transcribing(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """/agent/transcribe with the database and OpenAI patched out; `calls` records them."""
+    from app.api.v1.endpoints import agent
+    from app.core.config import get_settings
+    from app.core.db import get_db
+
+    calls: dict = {"reserved": [], "recorded": [], "openai": 0, "over": False}
+
+    class Db:
+        async def commit(self) -> None:
+            pass
+
+    async def no_db():
+        yield Db()
+
+    async def migrated(*_):
+        return True
+
+    async def free(*_):
+        from app.core.plans import get_plan
+
+        return get_plan("free")
+
+    async def reserve_tokens(_db, _user, _limit, tokens):
+        calls["reserved"].append(tokens)
+        return None if calls["over"] else 1_000
+
+    async def record_tokens(_user, tokens):
+        calls["recorded"].append(tokens)
+
+    async def transcribe(audio, content_type):
+        calls["openai"] += 1
+        return "ΔΙΑΒΑΣΕ x", 350
+
+    monkeypatch.setattr(get_settings(), "openai_api_key", "sk-test")
+    monkeypatch.setattr(agent, "has_migration", migrated)
+    monkeypatch.setattr(agent, "plan_for", free)
+    monkeypatch.setattr(agent, "reserve_tokens", reserve_tokens)
+    monkeypatch.setattr(agent, "record_tokens", record_tokens)
+    monkeypatch.setattr(agent, "transcribe", transcribe)
+    monkeypatch.setitem(client.app.dependency_overrides, get_db, no_db)
+    return calls
+
+
+def post_audio(client: TestClient, data: bytes = b"audio", kind: str = "audio/webm", user=None):
+    return client.post(
+        "/api/v1/agent/transcribe",
+        files={"audio": ("speech.webm", data, kind)},
+        headers=auth_header(user or uuid.uuid4()),
+    )
+
+
+def test_transcribe_requires_auth(client: TestClient) -> None:
+    res = client.post("/api/v1/agent/transcribe", files={"audio": ("a.webm", b"a", "audio/webm")})
+    assert res.status_code == 401
+
+
+def test_transcribe_needs_the_agent(client: TestClient) -> None:
+    assert post_audio(client).status_code == 503  # no OPENAI_API_KEY in tests
+
+
+def test_transcribe_refuses_big_or_non_audio(client: TestClient, transcribing: dict) -> None:
+    from app.agent.transcribe import MAX_AUDIO_BYTES
+
+    assert MAX_AUDIO_BYTES == 3 * 1024 * 1024
+    assert post_audio(client, b"a" * (MAX_AUDIO_BYTES + 1)).status_code == 413
+    assert post_audio(client, kind="image/png").status_code == 415
+    assert transcribing["openai"] == 0 and transcribing["reserved"] == []
+
+
+def test_transcribe_refuses_past_the_daily_limit(client: TestClient, transcribing: dict) -> None:
+    transcribing["over"] = True
+    res = post_audio(client)
+    assert res.status_code == 429
+    assert res.json()["detail"] == "Daily agent limit reached"
+    assert transcribing["openai"] == 0
+
+
+def test_transcribe_returns_text_and_charges_usage(client: TestClient, transcribing: dict) -> None:
+    from app.agent.usage import TRANSCRIBE_TOKENS
+
+    assert TRANSCRIBE_TOKENS == 200
+    res = post_audio(client)
+    assert res.status_code == 200
+    assert res.json() == {"text": "ΔΙΑΒΑΣΕ x"}
+    assert transcribing["reserved"] == [TRANSCRIBE_TOKENS]
+    assert transcribing["recorded"] == [350 - TRANSCRIBE_TOKENS]
+
+
+def test_one_transcription_at_a_time(client: TestClient, transcribing: dict) -> None:
+    from app.agent import usage
+
+    student = uuid.uuid4()
+    slot = usage.start_transcribing(student)
+    assert slot is not None and usage.start_transcribing(student) is None
+    try:
+        assert post_audio(client, user=student).status_code == 409
+    finally:
+        usage.end_transcribing(student, slot)
+    assert transcribing["reserved"] == []
+
+
+def test_recordings_are_named_by_their_type() -> None:
+    from app.agent.transcribe import AudioTypeError, extension
+
+    assert extension("audio/webm;codecs=opus") == "webm"
+    assert extension("audio/mp4") == "mp4"
+    with pytest.raises(AudioTypeError):
+        extension("video/webm")
