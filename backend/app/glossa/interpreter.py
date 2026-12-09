@@ -64,8 +64,9 @@ PLURAL_ADJECTIVE = {
 }
 # Why a procedure's argument of another type is refused (bind).
 SAME_TYPE = " Σε ΚΑΛΕΣΕ πρέπει να έχουν τον ίδιο τύπο."
-INTEGER_INPUT = re.compile(r"[+-]?\d+")
-REAL_INPUT = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
+# [0-9], not \d: \d takes any script's digits (٣), which the lexer refuses in code.
+INTEGER_INPUT = re.compile(r"[+-]?[0-9]+")
+REAL_INPUT = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)")
 
 
 class _Unset:
