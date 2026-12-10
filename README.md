@@ -55,13 +55,11 @@ AEPP Max runs the same programs as the Διερμηνευτής της ΓΛΩΣ�
 
 **Diamond.** A $5/month plan (Stripe) with the better agent model, a larger daily agent limit, `/effort high`, and room for more programs and themes. Everything else is the same for everyone.
 
-**One interpreter everywhere.** It lives on the backend, so the editor, the agent's tools and, later, exercise checking all give the same answer and can't be tampered with from the client.
+**One interpreter everywhere.** It lives on the backend, so the editor and the agent's tools give the same answer and can't be tampered with from the client.
 
 ## Status
 
 Working: the full interpreter for ΓΛΩΣΣΑ and ψευδογλώσσα, the editor, running programs with input (typed or automatic), slow and step-by-step runs, the πίνακας τιμών and the Μεταβλητές tab, saving and opening programs, the library of exam algorithms, the agent (Tutor and Agent modes, approval, slash commands, a daily limit per student), the Diamond plan, themes, an in-app guide (ⓘ), the installable app, an English landing page (`/en`) and sign-in.
-
-Not built yet: a list of past agent conversations, and markdown in agent replies.
 
 ## Stack
 
