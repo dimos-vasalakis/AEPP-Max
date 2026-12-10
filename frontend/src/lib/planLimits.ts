@@ -7,7 +7,7 @@ export const DIAMOND_AMOUNT = "$5";
 export const DIAMOND_PRICE = `${DIAMOND_AMOUNT} / μήνα`;
 
 export const FREE_LIMITS = {
-  daily_tokens: 20_000,
+  daily_tokens: 30_000,
   max_programs: 5,
   max_themes: 3,
 } as const;

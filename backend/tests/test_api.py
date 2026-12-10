@@ -347,7 +347,7 @@ def test_agent_usage_reports_today_and_the_limit(
     assert res.status_code == 200
     body = res.json()
     assert body["tokens"] == 3_500 and body["messages"] == 2
-    assert body["limit"] == 20_000
+    assert body["limit"] == 30_000
     assert body["resets_at"].startswith("2026-10-25T22:00:00")
 
 
@@ -612,7 +612,7 @@ def test_a_reply_runs_to_its_end_past_the_daily_limit(
     async def migrated(*_):
         return True
 
-    plan = replace(get_plan("free"), daily_tokens=20_000)  # whatever .env says
+    plan = replace(get_plan("free"), daily_tokens=30_000)  # whatever .env says
 
     async def plan_for(*_):
         return plan

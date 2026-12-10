@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # Agent tokens (input + output) per student per day, Athens time. 0 = no limit
     # (negative is refused at startup). A message costs about 1-4k tokens, more as
     # a conversation grows, and at least 1k (agent/usage.py).
-    agent_daily_tokens: NonNegativeInt = 20_000
+    agent_daily_tokens: NonNegativeInt = 30_000
     agent_daily_tokens_diamond: NonNegativeInt = 100_000
 
     # Stripe, for the Diamond plan ($5 a month). Empty = no checkout (503); everyone is Free.
