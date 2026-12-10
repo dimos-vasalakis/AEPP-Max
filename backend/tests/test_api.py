@@ -524,44 +524,129 @@ def test_a_stale_reply_slot_stops_counting(monkeypatch: pytest.MonkeyPatch) -> N
     usage.end_reply(student, new)
 
 
-def test_a_reply_stops_before_a_model_call_past_the_budget() -> None:
-    from agents import RunConfig
+def test_a_reply_runs_to_its_end_past_the_daily_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit is checked only before a message (the 429): a reply it let start is
+    never cut off halfway, however many tokens its model calls use. All of it counts."""
+    from dataclasses import replace
+
     from agents.models.interface import Model
+    from openai.types.responses import (
+        Response,
+        ResponseCompletedEvent,
+        ResponseFunctionToolCall,
+        ResponseOutputMessage,
+        ResponseOutputText,
+        ResponseUsage,
+    )
+    from openai.types.responses.response_usage import (
+        InputTokensDetails,
+        OutputTokensDetails,
+    )
 
-    from app.agent.context import AgentContext
-    from app.agent.stream import LIMIT_MESSAGE, stream_reply
+    from app.agent import stream
+    from app.api.v1.endpoints import agent
+    from app.core.plans import get_plan
 
-    class NoModel(Model):  # never reached: the budget stops the reply first
+    big = 60_000  # each call: three times the free plan's whole day
+
+    def completed(output: list) -> ResponseCompletedEvent:
+        response = Response(
+            id="resp",
+            created_at=0,
+            model="fake",
+            object="response",
+            output=output,
+            parallel_tool_calls=False,
+            tool_choice="auto",
+            tools=[],
+            usage=ResponseUsage(
+                input_tokens=big,
+                output_tokens=0,
+                total_tokens=big,
+                input_tokens_details=InputTokensDetails(cached_tokens=0, cache_write_tokens=0),
+                output_tokens_details=OutputTokensDetails(reasoning_tokens=0),
+            ),
+        )
+        return ResponseCompletedEvent(
+            type="response.completed", response=response, sequence_number=0
+        )
+
+    class TwoCalls(Model):  # runs the student's program, then answers
+        calls = 0
+
         async def get_response(self, *_, **__):
-            raise AssertionError("the model was called")
+            raise AssertionError("the reply streams")
 
         async def stream_response(self, *_, **__):
-            raise AssertionError("the model was called")
-            yield
+            TwoCalls.calls += 1
+            if TwoCalls.calls == 1:
+                call = ResponseFunctionToolCall(
+                    type="function_call",
+                    call_id="call",
+                    name="run_program",
+                    arguments='{"inputs": []}',
+                )
+                yield completed([call])
+            else:
+                text = ResponseOutputText(type="output_text", text="Τέλος", annotations=[])
+                message = ResponseOutputMessage(
+                    type="message", id="msg", role="assistant", status="completed", content=[text]
+                )
+                yield completed([message])
 
-    used = []
+    class Db:
+        async def scalar(self, *_):
+            return None
 
-    async def on_usage(u):
-        used.append(u.input_tokens + u.output_tokens)
+        def add(self, obj):
+            obj.id = uuid.uuid4()
 
-    async def reply() -> list[str]:
-        replies = stream_reply(
-            uuid.uuid4(),
-            "Γεια",
-            AgentContext(code="", mode="ask"),
-            session=None,  # type: ignore[arg-type]
-            on_usage=on_usage,
-            run_config=RunConfig(model=NoModel(), tracing_disabled=True),
-            budget=0,
+        async def commit(self):
+            pass
+
+    async def use_db():
+        yield Db()
+
+    async def migrated(*_):
+        return True
+
+    plan = replace(get_plan("free"), daily_tokens=20_000)  # whatever .env says
+
+    async def plan_for(*_):
+        return plan
+
+    async def last_message(*_):  # this message's charge uses up the day
+        return plan.daily_tokens
+
+    recorded = []
+
+    async def record_usage(_, reserved, u):
+        recorded.append((reserved, u.input_tokens + u.output_tokens))
+
+    def fake_model(*args, run_config, **kwargs):  # what the endpoint asks for, on TwoCalls
+        return stream.stream_reply(
+            *args, run_config=replace(run_config, model=TwoCalls()), **kwargs
         )
-        return [event async for event in replies]
 
-    events = asyncio.run(reply())
-    assert (
-        events[-1]
-        == f"event: error\ndata: {json.dumps({'message': LIMIT_MESSAGE}, ensure_ascii=False)}\n\n"
-    )
-    assert used == [0]  # what it spent is still recorded
+    monkeypatch.setattr(get_settings(), "openai_api_key", "sk-test")
+    monkeypatch.setattr(get_settings(), "agent_max_turns", 12)  # whatever .env says
+    monkeypatch.setattr(agent, "has_migration", migrated)
+    monkeypatch.setattr(agent, "plan_for", plan_for)
+    monkeypatch.setattr(agent, "reserve_message", last_message)
+    monkeypatch.setattr(agent, "record_usage", record_usage)
+    monkeypatch.setattr(agent, "stream_reply", fake_model)
+    monkeypatch.setattr(agent, "conversation_session", lambda _: None)
+    monkeypatch.setitem(client.app.dependency_overrides, get_db, use_db)
+    body = {"message": "Τρέξε το πρόγραμμά μου", "code": "ΠΡΟΓΡΑΜΜΑ Α\nΑΡΧΗ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"}
+    res = client.post("/api/v1/agent/chat", json=body, headers=auth_header())
+
+    assert res.status_code == 200
+    assert TwoCalls.calls == 2  # the second call, past the day's limit, still ran
+    assert res.text.endswith("event: done\ndata: {}\n\n")
+    assert "event: error" not in res.text
+    assert recorded == [(1_000, 2 * big)]  # and all of it is recorded
 
 
 def test_a_stream_closed_at_its_first_event_still_frees_the_slot() -> None:

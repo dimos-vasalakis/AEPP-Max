@@ -154,8 +154,6 @@ async def chat(
             conversation_session(conversation.id),
             on_usage=finish,
             run_config=run_config,
-            # What was left of the day before this message's charge.
-            budget=None if total is None else limit - total + reserved,
             images=body.images,
         ),
         media_type="text/event-stream",

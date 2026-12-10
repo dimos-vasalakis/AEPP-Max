@@ -27,17 +27,11 @@ from sentry_sdk import metrics
 
 from app.agent.context import AgentContext
 from app.agent.tutor import get_agent
-from app.agent.usage import Budget, OverBudget
 from app.core.config import get_settings
 
 logger = logging.getLogger("uvicorn.error")
 
 USAGE_WRITE_SECONDS = 5
-
-LIMIT_MESSAGE = (
-    "Η απάντηση σταμάτησε εδώ: έφτασες το όριο του agent για σήμερα. "
-    "Θα είναι ξανά διαθέσιμος από τα μεσάνυχτα."
-)
 
 
 def sse(event: str, data: object) -> str:
@@ -103,12 +97,11 @@ async def stream_reply(
     session: Session,
     on_usage: Callable[[Usage], Awaitable[None]] | None = None,
     run_config: RunConfig | None = None,
-    budget: int | None = None,
     images: list[str] | None = None,
 ) -> AsyncIterator[str]:
-    """`budget`: the tokens left of the student's day (None: no limit). Once the reply
-    has used them it stops before its next model call (agent/usage.py). `images`: the
-    photos sent with the message, as data URLs."""
+    """`images`: the photos sent with the message, as data URLs. The daily limit is
+    checked before the reply starts (endpoints/agent.py), never during it: a reply runs
+    to its end, so a task is never left half done (agent/usage.py)."""
     images = images or []
     started = time.monotonic()
     outcome = "cancelled"  # unless it gets to the end: the student left or pressed Esc
@@ -124,7 +117,6 @@ async def stream_reply(
             session=session,
             max_turns=get_settings().agent_max_turns,
             run_config=run_config,
-            hooks=Budget(budget) if budget is not None else None,
         )
         async for event in result.stream_events():
             if event.type == "raw_response_event" and isinstance(
@@ -141,9 +133,6 @@ async def stream_reply(
         # Before the usage write below: the reply is over for the student.
         outcome = "done"
         yield sse("done", {})
-    except OverBudget:
-        outcome = "limit"
-        yield sse("error", {"message": LIMIT_MESSAGE})
     except Exception:
         outcome = "error"
         # The 200 and the first events are already sent, so report it in-stream.
