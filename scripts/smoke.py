@@ -2,7 +2,7 @@
 """Smoke test for a running AEPP Max: the API, the website, or both.
 
     python3 scripts/smoke.py --api http://localhost:8000
-    python3 scripts/smoke.py --api https://<render-app>.onrender.com --web https://<site>
+    python3 scripts/smoke.py --api https://aepp-max.onrender.com --web https://aeppmax.gr
 
 Standard library only, so it runs anywhere (CI, a laptop, after a deploy) without the
 backend's venv. It only reads: public endpoints, a few tiny programs on /run and /check,
@@ -10,10 +10,14 @@ and the protected endpoints without a token (they must answer 401). It never sig
 saves, writes to the database, sends a contact message or calls the agent, so it is safe
 against production. Render's free tier sleeps, so the first request waits up to --wait
 seconds for the API to wake. Exits 1 if any check fails.
+
+A python.org Python on macOS has no CA certificates until its "Install Certificates.command"
+runs; until then every HTTPS check fails, and with --api the wait for /health says so at once.
 """
 
 import argparse
 import json
+import ssl
 import sys
 import time
 import urllib.error
@@ -34,6 +38,10 @@ PROGRAM = """ΠΡΟΓΡΑΜΜΑ Δοκιμή
 """
 ALGORITHM = "Αλγόριθμος Δοκιμή\nx ← 2\nΕμφάνισε x * 3\nΤέλος Δοκιμή\n"
 BROKEN = PROGRAM.replace("ΓΡΑΨΕ α + β", "α = 1")  # line 6: `=` instead of `<-`
+
+# OpenSSL's X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY: this Python has no CA store, as
+# opposed to a server's own certificate being expired, self-signed or for another host.
+UNABLE_TO_GET_ISSUER_CERT_LOCALLY = 20
 
 failures: list[str] = []
 
@@ -94,17 +102,37 @@ def expect(res: Response, status: int) -> str | None:
     return None
 
 
-def wait_for_api(api: str, wait: float) -> bool:
-    """Poll /health until it answers 200: a sleeping Render instance or a starting container."""
+def wait_for_api(api: str, wait: float) -> str | None:
+    """Poll /health until it answers 200: a sleeping Render instance or a starting container.
+
+    Returns None once it does, otherwise why it didn't. A certificate this Python can't verify
+    won't fix itself by waiting, so it fails at once.
+    """
     deadline = time.monotonic() + wait
+    last = "no answer"
     while True:
         try:
-            if request("GET", f"{api}/health", timeout=10).status == 200:
-                return True
-        except OSError:
-            pass
+            res = request("GET", f"{api}/health", timeout=10)
+            if res.status == 200:
+                return None
+            last = f"HTTP {res.status}"
+        except OSError as exc:  # URLError is an OSError; its reason is the underlying error
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                if reason.verify_code == UNABLE_TO_GET_ISSUER_CERT_LOCALLY:
+                    return (
+                        f"this Python can't verify HTTPS certificates ({reason.verify_message}). "
+                        "On macOS, run its Install Certificates.command, or set SSL_CERT_FILE "
+                        "to a CA bundle"
+                    )
+                return f"the API's HTTPS certificate check failed ({reason.verify_message})"
+            last = (
+                f"{type(reason).__name__}: {reason}"
+                if isinstance(reason, BaseException)
+                else str(reason)
+            )
         if time.monotonic() >= deadline:
-            return False
+            return f"the API didn't answer /health within {wait:.0f} s (last: {last})"
         time.sleep(1)
 
 
@@ -257,8 +285,9 @@ def main() -> int:
         if not api.endswith("/api/v1"):
             api += "/api/v1"
         print(f"Waiting for {api}/health (up to {args.wait:.0f} s)…")
-        if not wait_for_api(api, args.wait):
-            print(f"  FAIL  the API didn't answer /health within {args.wait:.0f} s")
+        problem = wait_for_api(api, args.wait)
+        if problem is not None:
+            print(f"  FAIL  {problem}")
             return 1
         api_checks(api, args.origin or (args.web.rstrip("/") if args.web else None))
     if args.web:
