@@ -6,9 +6,10 @@ a reply stopped before the model finishes still costs something (the SDK only
 counts a response once it completes). After the run, what it used beyond that
 (input + output, as the SDK counts them) is added. Days are Athens time.
 
-A student has one reply running at a time (`start_reply`), and a reply stops
-before its next model call once it has used what was left of the day (`Budget`).
-So a student goes over by at most one model call's tokens.
+A student has one reply running at a time (`start_reply`). A reply the limit let
+start always runs to its end (up to agent_max_turns model calls), even past the
+limit, so a task the student asked for is never left half done; what it spends past
+the limit still counts, so their next message gets the 429 until midnight.
 """
 
 import logging
@@ -16,7 +17,7 @@ import time
 import uuid
 from datetime import datetime
 
-from agents import Agent, RunContextWrapper, RunHooks, TResponseInputItem, Usage
+from agents import Usage
 from sqlalchemy import Date, cast, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -128,7 +129,8 @@ def replying(user_id: uuid.UUID) -> bool:
 def start_reply(user_id: uuid.UUID) -> float | None:
     """Take the student's one reply slot: its token for `end_reply`, or None if a
     reply of theirs is still running (another tab, a script). One at a time, or
-    parallel messages would each spend up to the day's limit before any is recorded."""
+    parallel messages would each run a whole reply (up to agent_max_turns model calls)
+    before any is recorded."""
     return _take(_replying, user_id)
 
 
@@ -160,26 +162,3 @@ def _free(slots: dict[uuid.UUID, float], user_id: uuid.UUID, token: float) -> No
     # Only its own slot: a stale one may have been taken over since.
     if slots.get(user_id) == token:
         del slots[user_id]
-
-
-class OverBudget(Exception):
-    """The reply has used what was left of the student's day."""
-
-
-class Budget(RunHooks):
-    """Stops a reply before its next model call once it has used `tokens`. A reply can
-    make up to agent_max_turns calls, each re-sending the code and the history, so one
-    reply could otherwise spend many times the daily limit."""
-
-    def __init__(self, tokens: int) -> None:
-        self.tokens = tokens
-
-    async def on_llm_start(
-        self,
-        context: RunContextWrapper,
-        agent: Agent,
-        system_prompt: str | None,
-        input_items: list[TResponseInputItem],
-    ) -> None:
-        if context.usage.input_tokens + context.usage.output_tokens >= self.tokens:
-            raise OverBudget
