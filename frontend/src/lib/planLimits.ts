@@ -2,6 +2,14 @@
 // client side, re-exports them. They mirror backend/app/core/plans.py, which
 // enforces them, so change both together.
 
+/**
+ * Whether the app offers Diamond. Off for now: nothing mentions it, except to students
+ * who already have it (lib/plan.ts showsDiamond), who must still be able to cancel.
+ * `true` brings it all back; also uncomment it in README.md and docs/user-guide.md
+ * (its contents too).
+ */
+export const DIAMOND_OFFERED: boolean = false;
+
 /** Diamond's monthly price; the landing page's English version adds its own «/ month». */
 export const DIAMOND_AMOUNT = "$5";
 export const DIAMOND_PRICE = `${DIAMOND_AMOUNT} / μήνα`;

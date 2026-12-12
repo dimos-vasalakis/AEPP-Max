@@ -11,7 +11,7 @@ import {
   type ThemeColors,
   themeVars,
 } from "@/lib/customTheme";
-import { DIAMOND, usePlan } from "@/lib/plan";
+import { DIAMOND, DIAMOND_OFFERED, usePlan } from "@/lib/plan";
 import { saveCustomTheme, setTheme, useCustomThemes } from "@/lib/useTheme";
 import { ThemePreview } from "./ThemePreview";
 
@@ -92,7 +92,8 @@ export function ThemeEditor({ theme, onDone }: Props) {
 
       {full && (
         <p className="text-xs text-danger">
-          Έφτασες το όριο των {limit} θεμάτων{limit < DIAMOND.max_themes && ` (${DIAMOND.max_themes} με το Diamond 💎)`}.
+          Έφτασες το όριο των {limit} θεμάτων
+          {DIAMOND_OFFERED && limit < DIAMOND.max_themes && ` (${DIAMOND.max_themes} με το Diamond 💎)`}.
         </p>
       )}
 

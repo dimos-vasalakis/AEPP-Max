@@ -13,7 +13,7 @@ Supabase provides Auth, and the agent uses the OpenAI Agents SDK (`openai-agents
 
 ## Status
 
-Programs run: the whole interpreter is in place (lexer, parser, static checks, `interpreter.py`), for ΓΛΩΣΣΑ programs and for ψευδογλώσσα algorithms (the navbar's Πρόγραμμα/Αλγόριθμος switch), with the step-by-step πίνακας τιμών, the Μεταβλητές tab, saved programs, the navbar's library of exam algorithms (Αλγόριθμοι), and photos and voice input for the agent. There is a paid plan, Diamond (Stripe). Email sign-in takes a password or a magic link, with a password reset. Not built yet: a list of past agent conversations; markdown in agent replies. Update this section as features land.
+Programs run: the whole interpreter is in place (lexer, parser, static checks, `interpreter.py`), for ΓΛΩΣΣΑ programs and for ψευδογλώσσα algorithms (the navbar's Πρόγραμμα/Αλγόριθμος switch), with the step-by-step πίνακας τιμών, the Μεταβλητές tab, saved programs, the navbar's library of exam algorithms (Αλγόριθμοι), and photos and voice input for the agent. There is a paid plan, Diamond (Stripe), hidden for now: `DIAMOND_OFFERED` (`lib/planLimits.ts`) is off, so only students who already have it see it (`showsDiamond`; on /privacy, `DiamondOnly`, anyone with a Stripe customer, `has_customer`). Put any new mention of it behind these. Email sign-in takes a password or a magic link, with a password reset. Not built yet: a list of past agent conversations; markdown in agent replies. Update this section as features land.
 
 ## Commands
 

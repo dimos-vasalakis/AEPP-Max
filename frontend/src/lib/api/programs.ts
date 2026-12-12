@@ -1,6 +1,6 @@
 // The /programs API (backend/app/api/v1/endpoints/programs.py): a student's saved code.
 import type { Language } from "@/lib/glossa/types";
-import { DIAMOND, FREE } from "@/lib/plan";
+import { DIAMOND, DIAMOND_OFFERED, FREE } from "@/lib/plan";
 import { ApiError, apiFetch } from "./client";
 
 export type ProgramSummary = {
@@ -33,8 +33,12 @@ export function programError(err: unknown): string {
       return "Η σύνδεσή σου έληξε. Συνδέσου ξανά.";
     case 404:
       return "Το πρόγραμμα δεν βρέθηκε· ίσως σβήστηκε από άλλη καρτέλα.";
-    case 409:
-      return `Έφτασες το όριο των αποθηκευμένων προγραμμάτων (${FREE.max_programs} στο δωρεάν πλάνο, ${DIAMOND.max_programs} στο Diamond 💎). Σβήσε κάποιο στο «Τα προγράμματά μου» για να αποθηκεύσεις νέο.`;
+    case 409: {
+      const plans = DIAMOND_OFFERED
+        ? ` (${FREE.max_programs} στο δωρεάν πλάνο, ${DIAMOND.max_programs} στο Diamond 💎)`
+        : "";
+      return `Έφτασες το όριο των αποθηκευμένων προγραμμάτων${plans}. Σβήσε κάποιο στο «Τα προγράμματά μου» για να αποθηκεύσεις νέο.`;
+    }
     case 422:
       // schemas/program.py: too long, or a NUL character (pasted from somewhere).
       return "Ο κώδικας δεν αποθηκεύεται: είναι πολύ μεγάλος ή έχει κάποιον άκυρο χαρακτήρα.";

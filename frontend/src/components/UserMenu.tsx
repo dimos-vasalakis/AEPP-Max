@@ -7,7 +7,7 @@ import { DiamondDialog, type DiamondOpening } from "@/components/DiamondDialog";
 import { NavPopover } from "@/components/NavPopover";
 import { displayName, SettingsDialog } from "@/components/SettingsDialog";
 import { GearIcon } from "@/components/ZoomMenu";
-import { usePlan } from "@/lib/plan";
+import { refreshPlan, showsDiamond, usePlanState } from "@/lib/plan";
 import { createClient } from "@/lib/supabase/client";
 import { useUser } from "@/lib/supabase/useUser";
 
@@ -20,11 +20,11 @@ function returnFromCheckout(): DiamondOpening | null {
 
 /**
  * The account button: sign in/up when signed out; otherwise a menu that opens
- * Diamond and Ρυθμίσεις.
+ * Diamond (when showsDiamond) and Ρυθμίσεις.
  */
 export function UserMenu() {
   const user = useUser();
-  const plan = usePlan();
+  const { plan, loaded: planLoaded } = usePlanState();
   // Outside the popover, which closes (and unmounts its panel) as the dialog opens.
   const [settings, setSettings] = useState(false);
   const [askSignOut, setAskSignOut] = useState(false);
@@ -57,19 +57,22 @@ export function UserMenu() {
       <NavPopover label="Λογαριασμός" title="Λογαριασμός και ρυθμίσεις" icon={<PersonIcon />} align="right">
         {(close) => (
           <>
+            {!planLoaded && <ReadPlan userId={user.id} />}
             <h2 className="truncate font-semibold">{displayName(user) ?? "Λογαριασμός"}</h2>
             <p className="mt-1 truncate text-xs text-muted">{user.email}</p>
-            <button
-              type="button"
-              onClick={() => {
-                close();
-                setDiamond("menu");
-              }}
-              className="mt-3 flex w-full items-center gap-2 rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-left font-medium hover:bg-accent/20"
-            >
-              <span aria-hidden>💎</span>
-              {plan.plan === "diamond" ? "Diamond: το πλάνο σου" : "Απόκτησε το Diamond"}
-            </button>
+            {showsDiamond(plan) && (
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  setDiamond("menu");
+                }}
+                className="mt-3 flex w-full items-center gap-2 rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-left font-medium hover:bg-accent/20"
+              >
+                <span aria-hidden>💎</span>
+                {plan.plan === "diamond" ? "Diamond: το πλάνο σου" : "Απόκτησε το Diamond"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -112,9 +115,23 @@ export function UserMenu() {
           Θα βγεις από τον λογαριασμό σου σε αυτόν τον browser.
         </ConfirmDialog>
       )}
-      {diamond && <DiamondDialog opening={diamond} onClose={() => setDiamond(null)} />}
+      {/* "welcome" always: they paid just now, and the dialog asks Stripe until the plan shows it. */}
+      {diamond && (diamond === "welcome" || showsDiamond(plan)) && (
+        <DiamondDialog opening={diamond} onClose={() => setDiamond(null)} />
+      )}
     </>
   );
+}
+
+/**
+ * Reads the plan again as the menu opens, if the last read failed: until then a Diamond
+ * student looks Free, without the button that cancels the subscription.
+ */
+function ReadPlan({ userId }: { userId: string }) {
+  useEffect(() => {
+    void refreshPlan(userId);
+  }, [userId]);
+  return null;
 }
 
 function PersonIcon() {

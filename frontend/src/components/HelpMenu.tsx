@@ -2,7 +2,7 @@
 
 import { type ReactNode, useId, useState } from "react";
 import { NavPopover } from "@/components/NavPopover";
-import { DIAMOND, DIAMOND_PRICE, FREE } from "@/lib/plan";
+import { DIAMOND, DIAMOND_PRICE, FREE, showsDiamond, usePlan } from "@/lib/plan";
 
 /** The info button: a short guide to the whole app, one foldable section per part. */
 export function HelpMenu() {
@@ -15,6 +15,7 @@ export function HelpMenu() {
 
 /** One section open at a time: opening another closes the last. Each opening of the panel starts at the first. */
 function Guide() {
+  const diamond = showsDiamond(usePlan());
   const [open, setOpen] = useState<string | null>("Γράψιμο κώδικα");
   const toggle = (title: string) => setOpen(open === title ? null : title);
   const section = (title: string) => ({ title, open: open === title, onToggle: () => toggle(title) });
@@ -177,8 +178,8 @@ function Guide() {
           <li>
             Στο <b>«Τα προγράμματά μου»</b> τα βρίσκεις όλα, από όποια συσκευή συνδεθείς: άνοιγμα,
             μετονομασία, αντίγραφο, διαγραφή, αναζήτηση. Ένας αλγόριθμος ανοίγει στον Αλγόριθμο.
-            Χωράνε έως {FREE.max_programs} προγράμματα και αλγόριθμοι μαζί ({DIAMOND.max_programs}{" "}
-            με το Diamond).
+            Χωράνε έως {FREE.max_programs} προγράμματα και αλγόριθμοι μαζί
+            {diamond && ` (${DIAMOND.max_programs} με το Diamond)`}.
           </li>
           <li>Κλικ στο όνομα του προγράμματος, πάνω από τον editor, το μετονομάζει.</li>
         </Section>
@@ -210,7 +211,13 @@ function Guide() {
           </li>
           <li>
             <Kbd>/effort</Kbd> ορίζει πόσο σκέφτεται πριν απαντήσει: <b>low</b> (γρήγορα),{" "}
-            <b>medium</b> (καλύτερο για θέματα Πανελλαδικών), <b>high</b> (μόνο στο Diamond). Π.χ.{" "}
+            <b>medium</b> (καλύτερο για θέματα Πανελλαδικών)
+            {diamond && (
+              <>
+                , <b>high</b> (μόνο στο Diamond)
+              </>
+            )}
+            . Π.χ.{" "}
             <Kbd>/effort medium</Kbd>. Περισσότερη σκέψη τρώει περισσότερο από το ημερήσιο όριο.
           </li>
           <li>
@@ -268,12 +275,14 @@ function Guide() {
             Οι <b>Ρυθμίσεις</b> (μενού λογαριασμού, πάνω δεξιά) δείχνουν πόσο από το σημερινό όριο
             του agent έχεις χρησιμοποιήσει, τα στοιχεία του λογαριασμού σου και τη διαγραφή του.
           </li>
-          <li>
-            Το <b>Diamond</b> 💎 ({DIAMOND_PRICE}, από το μενού λογαριασμού) δίνει καλύτερο μοντέλο
-            στον agent, πολύ μεγαλύτερο ημερήσιο όριο, <Kbd>/effort high</Kbd>, έως{" "}
-            {DIAMOND.max_programs} αποθηκευμένα προγράμματα και {DIAMOND.max_themes} δικά σου
-            θέματα. Ακυρώνεται όποτε θέλεις, από το ίδιο μενού.
-          </li>
+          {diamond && (
+            <li>
+              Το <b>Diamond</b> 💎 ({DIAMOND_PRICE}, από το μενού λογαριασμού) δίνει καλύτερο μοντέλο
+              στον agent, πολύ μεγαλύτερο ημερήσιο όριο, <Kbd>/effort high</Kbd>, έως{" "}
+              {DIAMOND.max_programs} αποθηκευμένα προγράμματα και {DIAMOND.max_themes} δικά σου
+              θέματα. Ακυρώνεται όποτε θέλεις, από το ίδιο μενού.
+            </li>
+          )}
           <li>
             Μια ερώτηση, ένα πρόβλημα ή μια ιδέα; Πάτα το λογότυπο και μετά{" "}
             <b>Επικοινωνία</b>: γράψε το όνομα, το email και το μήνυμά σου, και θα σου απαντήσουμε.
