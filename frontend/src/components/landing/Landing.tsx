@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ContactButton } from "@/components/ContactDialog";
+import { DIAMOND_OFFERED } from "@/lib/planLimits";
 import { type Copy, COPY, type Lang } from "./copy";
 import { Download } from "./Download";
 import { InstallButton } from "./InstallButton";
@@ -34,7 +35,8 @@ export function Landing({ lang }: { lang: Lang }) {
         <Features t={t} />
         <Assistants t={t} />
         <Steps t={t} />
-        <Pricing t={t} />
+        {/* Without Diamond there are no plans to compare. */}
+        {DIAMOND_OFFERED && <Pricing t={t} />}
         <section id="download" className="scroll-mt-20 border-t border-border">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
             <SectionTitle {...t.download} />
@@ -61,9 +63,11 @@ function Header({ t, lang }: { t: Copy; lang: Lang }) {
           <a href="#features" className="hover:text-text">
             {t.nav.features}
           </a>
-          <a href="#pricing" className="hover:text-text">
-            Diamond
-          </a>
+          {DIAMOND_OFFERED && (
+            <a href="#pricing" className="hover:text-text">
+              Diamond
+            </a>
+          )}
           <a href="#download" className="hover:text-text">
             {t.nav.app}
           </a>

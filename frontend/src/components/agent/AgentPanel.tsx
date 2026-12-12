@@ -24,12 +24,14 @@ import { insertSpoken } from "@/lib/media/text";
 import { useRecorder } from "@/lib/media/useRecorder";
 import {
   type Effort,
+  DIAMOND_OFFERED,
   EFFORTS,
   mascot,
   type PlanName,
   refreshPlan,
   setEffort,
   useEffort,
+  showsDiamond,
   usePlanState,
 } from "@/lib/plan";
 import { useUser } from "@/lib/supabase/useUser";
@@ -192,6 +194,8 @@ export function AgentPanel({
   const [mode, setMode] = useState<AgentMode>("ask");
   // /effort: null is the server's default.
   const effort = useEffort();
+  // Whether a limit's message points a Free student to Diamond: it's on offer, and payments are on.
+  const offerDiamond = DIAMOND_OFFERED && plan.plan === "free" && plan.can_buy;
   // What a message asks for: a level the plan no longer has (Diamond ended) falls back.
   const sentEffort = effort !== null && plan.efforts.includes(effort) ? effort : null;
   // Agent mode: false writes edits at once, true shows them for approval first.
@@ -344,7 +348,7 @@ export function AgentPanel({
       try {
         spoken = await transcribe(audio);
       } catch (err) {
-        note(transcribeFailure(err, plan.plan === "free" && plan.can_buy));
+        note(transcribeFailure(err, offerDiamond));
         if (err instanceof ApiError && err.status === 429 && user) void refreshPlan(user.id);
         return;
       }
@@ -492,7 +496,7 @@ export function AgentPanel({
         if (photosNow.current.length === 0) setPhotos(images);
       } else {
         if (!accepted) usedAgent.current = usedBefore; // never reached the agent: nothing ran
-        appendText(failureText(err, plan.plan === "free" && plan.can_buy));
+        appendText(failureText(err, offerDiamond));
         // Another reply was still running, or it was too long: give the message back.
         if (err instanceof ApiError && GIVEN_BACK.includes(err.status)) {
           setDraft((d) => d || message);
@@ -524,9 +528,11 @@ export function AgentPanel({
   /** /effort shows the levels; /effort low|medium|high (or default) picks one. */
   function effortCommand(text: string) {
     const arg = text.split(/\s+/)[1]?.toLowerCase();
+    // Diamond's level isn't mentioned to students who don't see Diamond.
+    const shown = showsDiamond(plan) ? EFFORTS : plan.efforts;
     if (!arg) {
       const now = sentEffort ?? "προεπιλογή";
-      const levels = EFFORTS.map((e) => {
+      const levels = shown.map((e) => {
         const locked = plan.efforts.includes(e) ? "" : " 💎";
         return `  ${(e + locked).padEnd(9)} ${EFFORT_TEXT[e]}`;
       }).join("\n");
@@ -537,8 +543,11 @@ export function AgentPanel({
     } else if (arg === "default") {
       setEffort(null);
       note("Effort: προεπιλογή.", text);
-    } else if (!EFFORTS.includes(arg as Effort)) {
-      note(`Δεν υπάρχει effort «${arg}». Διάλεξε low, medium ή high.`, text);
+    } else if (!planLoaded && EFFORTS.includes(arg as Effort) && !plan.efforts.includes(arg as Effort)) {
+      // It may be theirs: the plan hasn't been read yet.
+      note(`Το effort ${arg} δεν είναι διαθέσιμο αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο.`, text);
+    } else if (!shown.includes(arg as Effort)) {
+      note(`Δεν υπάρχει effort «${arg}». Διάλεξε ${shown.slice(0, -1).join(", ")} ή ${shown.at(-1)}.`, text);
     } else if (!plan.efforts.includes(arg as Effort)) {
       note(`Το effort ${arg} είναι μόνο για το Diamond 💎 (μενού λογαριασμού → Diamond).`, text);
     } else {
@@ -939,7 +948,7 @@ const GIVEN_BACK = [409, 413, 422];
 // Why a reply couldn't start, by the backend's status (endpoints/agent.py).
 const FAILURES: Record<number, string> = {
   401: "Η σύνδεσή σου δεν ισχύει πια. Αποσυνδέσου και συνδέσου ξανά (ή κάνε Εγγραφή, αν διέγραψες τον λογαριασμό).",
-  403: "Αυτό το effort δεν είναι στο πλάνο σου. Γράψε /effort για να διαλέξεις άλλο.",
+  403: "Αυτό το effort δεν είναι διαθέσιμο για σένα. Γράψε /effort για να διαλέξεις άλλο.",
   409: "Ο βοηθός κλείνει ακόμα την προηγούμενη απάντηση (μόλις τη διέκοψες, ή τρέχει σε άλλη καρτέλα). Στείλε ξανά σε λίγα δευτερόλεπτα.",
   413: TOO_LONG,
   422: TOO_LONG,
@@ -947,7 +956,7 @@ const FAILURES: Record<number, string> = {
   503: "Ο βοηθός δεν είναι διαθέσιμος αυτή τη στιγμή.",
 };
 
-/** `offerDiamond`: a Free student, and payments are on. */
+/** `offerDiamond`: say that Diamond's limit is bigger. */
 function failureText(err: unknown, offerDiamond: boolean): string {
   const status = err instanceof ApiError ? err.status : 0;
   const known = FAILURES[status] ?? "Δεν ήταν δυνατή η σύνδεση με τον βοηθό.";

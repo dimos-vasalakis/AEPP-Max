@@ -299,3 +299,10 @@ def test_checkout_makes_no_customer_for_a_deleted_account(
     with pytest.raises(HTTPException) as err:  # FakeDb: no row, and no auth user either
         start_checkout(monkeypatch, FakeDb(), fake)
     assert err.value.status_code == 401 and fake.created == []
+
+
+def test_an_unpaid_checkout_still_counts_as_a_customer():
+    # /privacy shows its Stripe parts to everyone whose Stripe customer we keep.
+    unpaid = billing.plan_out(row(status="none"))
+    assert unpaid.has_customer and unpaid.status is None
+    assert not billing.plan_out(None).has_customer

@@ -53,13 +53,15 @@ AEPP Max runs the same programs as the Διερμηνευτής της ΓΛΩΣ�
 
 **Made for the screen you have.** Three built-in themes, including **Κλασικό**, with the colors students know from the school lab. Make your own theme from 12 colors in the Επεκτάσεις panel, and share it as a code. It installs as an app (PWA) on a computer or a phone, with no app store.
 
+<!-- Hidden while Diamond isn't offered (DIAMOND_OFFERED in frontend/src/lib/planLimits.ts).
 **Diamond.** A $5/month plan (Stripe) with the better agent model, a larger daily agent limit, `/effort high`, and room for more programs and themes. Everything else is the same for everyone.
+-->
 
 **One interpreter everywhere.** It lives on the backend, so the editor and the agent's tools give the same answer and can't be tampered with from the client.
 
 ## Status
 
-Working: the full interpreter for ΓΛΩΣΣΑ and ψευδογλώσσα, the editor, running programs with input (typed or automatic), slow and step-by-step runs, the πίνακας τιμών and the Μεταβλητές tab, saving and opening programs, the library of exam algorithms, the agent (Tutor and Agent modes, approval, slash commands, a daily limit per student), the Diamond plan, themes, an in-app guide (ⓘ), the installable app, an English landing page (`/en`) and sign-in.
+Working: the full interpreter for ΓΛΩΣΣΑ and ψευδογλώσσα, the editor, running programs with input (typed or automatic), slow and step-by-step runs, the πίνακας τιμών and the Μεταβλητές tab, saving and opening programs, the library of exam algorithms, the agent (Tutor and Agent modes, approval, slash commands, a daily limit per student), <!-- the Diamond plan, -->themes, an in-app guide (ⓘ), the installable app, an English landing page (`/en`) and sign-in.
 
 ## Stack
 

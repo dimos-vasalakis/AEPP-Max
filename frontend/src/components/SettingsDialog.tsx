@@ -7,7 +7,7 @@ import type { AgentUsage } from "@/lib/api/agent";
 import { forgetUser } from "@/lib/analytics";
 import { PASSWORD_PATH } from "@/lib/authMessages";
 import { ApiError, apiFetch } from "@/lib/api/client";
-import { usePlan } from "@/lib/plan";
+import { showsDiamond, usePlan } from "@/lib/plan";
 import { createClient } from "@/lib/supabase/client";
 import { reloadDiscarding } from "@/lib/useProgramFiles";
 
@@ -59,7 +59,13 @@ export function SettingsDialog({ user, onClose }: { user: User; onClose: () => v
           </button>
         </div>
 
-        <Section title={`Όρια σήμερα · ${plan.plan === "diamond" ? "Diamond 💎" : "Δωρεάν πλάνο"}`}>
+        <Section
+          title={
+            showsDiamond(plan)
+              ? `Όρια σήμερα · ${plan.plan === "diamond" ? "Diamond 💎" : "Δωρεάν πλάνο"}`
+              : "Όρια σήμερα"
+          }
+        >
           <Limits />
         </Section>
 

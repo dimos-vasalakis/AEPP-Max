@@ -92,6 +92,7 @@ class PlanOut(BaseModel):
     renews_at: datetime | None  # the current period's end: renewal, or the end if cancelled
     cancel_at_period_end: bool
     can_buy: bool  # Stripe is configured
+    has_customer: bool  # we keep a Stripe customer for them, even if they never paid (/privacy)
     daily_tokens: int
     max_programs: int
     max_themes: int
@@ -111,6 +112,7 @@ def plan_out(row: Subscription | None) -> PlanOut:
         renews_at=row.current_period_end if has_sub else None,  # type: ignore[union-attr]
         cancel_at_period_end=bool(has_sub and row.cancel_at_period_end),  # type: ignore[union-attr]
         can_buy=billing_configured(),
+        has_customer=row is not None,
         daily_tokens=plan.daily_tokens,
         max_programs=plan.max_programs,
         max_themes=plan.max_themes,

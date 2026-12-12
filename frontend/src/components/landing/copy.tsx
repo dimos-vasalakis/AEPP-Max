@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DIAMOND_AMOUNT, DIAMOND_LIMITS, DIAMOND_PRICE, FREE_LIMITS } from "@/lib/planLimits";
+import { DIAMOND_AMOUNT, DIAMOND_LIMITS, DIAMOND_OFFERED, DIAMOND_PRICE, FREE_LIMITS } from "@/lib/planLimits";
 
 /**
  * The landing page's two languages: Greek at /, English at /en (the header's
@@ -117,7 +117,7 @@ const el = {
     items: [
       [
         "Είναι δωρεάν;",
-        "Ναι. Ο editor, η εκτέλεση, ο πίνακας τιμών και οι Μεταβλητές είναι δωρεάν και χωρίς περιορισμούς. Ο AI βοηθός έχει ημερήσιο όριο, το οποίο είναι υψηλότερο στο Diamond.",
+        `Ναι. Ο editor, η εκτέλεση, ο πίνακας τιμών και οι Μεταβλητές είναι δωρεάν και χωρίς περιορισμούς. Ο AI βοηθός έχει ημερήσιο όριο${DIAMOND_OFFERED ? ", το οποίο είναι υψηλότερο στο Diamond" : ""}.`,
       ],
       [
         "Χρειάζεται λογαριασμός;",
@@ -267,7 +267,7 @@ const en: Copy = {
     items: [
       [
         "Is it free?",
-        "Yes. The editor, runs, the trace table and Variables are free, with no limits. The AI assistant has a daily limit, which is higher on Diamond.",
+        `Yes. The editor, runs, the trace table and Variables are free, with no limits. The AI assistant has a daily limit${DIAMOND_OFFERED ? ", which is higher on Diamond" : ""}.`,
       ],
       [
         "Do I need an account?",

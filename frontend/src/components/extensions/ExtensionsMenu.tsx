@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/Confirm";
 import { PANEL_PLACE, PILL_LABEL, pillClass } from "@/components/NavPopover";
 import { type CustomTheme, newCustomId, parseThemeCode, themeCode } from "@/lib/customTheme";
-import { DIAMOND, usePlan } from "@/lib/plan";
+import { DIAMOND, DIAMOND_OFFERED, usePlan } from "@/lib/plan";
 import { type ThemeId, THEMES } from "@/lib/theme";
 import { deleteCustomTheme, saveCustomTheme, setTheme, useCustomThemes, useTheme } from "@/lib/useTheme";
 import { ThemeEditor } from "./ThemeEditor";
@@ -246,7 +246,8 @@ function ThemeImport() {
       setTheme(same.id);
       setMessage({ ok: true, text: `Το «${same.name}» το έχεις ήδη: ενεργοποιήθηκε.` });
     } else if (custom.length >= limit) {
-      const more = limit < DIAMOND.max_themes ? ` (${DIAMOND.max_themes} με το Diamond 💎)` : "";
+      const more =
+        DIAMOND_OFFERED && limit < DIAMOND.max_themes ? ` (${DIAMOND.max_themes} με το Diamond 💎)` : "";
       setMessage({ ok: false, text: `Έφτασες το όριο των ${limit} θεμάτων${more}.` });
       return;
     } else {

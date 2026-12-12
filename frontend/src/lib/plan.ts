@@ -5,7 +5,7 @@
 // student is on.
 import { useEffect, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/api/client";
-import { DIAMOND_LIMITS, DIAMOND_PRICE, FREE_LIMITS } from "@/lib/planLimits";
+import { DIAMOND_LIMITS, DIAMOND_OFFERED, DIAMOND_PRICE, FREE_LIMITS } from "@/lib/planLimits";
 import { useUser } from "@/lib/supabase/useUser";
 
 /** What /effort picks: how hard the model thinks before it answers. */
@@ -24,13 +24,15 @@ export type PlanInfo = {
   cancel_at_period_end: boolean;
   /** Payments are set up on the server. */
   can_buy: boolean;
+  /** The server keeps a Stripe customer for them: they opened the payment page, paid or not. */
+  has_customer: boolean;
   daily_tokens: number;
   max_programs: number;
   max_themes: number;
   efforts: Effort[];
 };
 
-export { DIAMOND_PRICE };
+export { DIAMOND_OFFERED, DIAMOND_PRICE };
 
 export const FREE: PlanInfo = {
   plan: "free",
@@ -38,6 +40,7 @@ export const FREE: PlanInfo = {
   renews_at: null,
   cancel_at_period_end: false,
   can_buy: false,
+  has_customer: false,
   ...FREE_LIMITS,
   efforts: ["low", "medium"],
 };
@@ -116,6 +119,11 @@ export function usePlanState(): { plan: PlanInfo; loaded: boolean } {
 
 export function usePlan(): PlanInfo {
   return usePlanState().plan;
+}
+
+/** Whether this student sees Diamond at all: it's on offer, or they already have it. */
+export function showsDiamond(plan: PlanInfo): boolean {
+  return DIAMOND_OFFERED || plan.plan === "diamond";
 }
 
 /** The mascots: Diamond's are set with diamonds. */
