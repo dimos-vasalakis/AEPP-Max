@@ -169,10 +169,12 @@ type Props = {
   onWriting: (writing: boolean) => void;
   /** Applies the proposal waiting for approval, or null when Ctrl/Cmd+Enter should run instead (Ide.tsx). */
   onProposal: (apply: (() => void) | null) => void;
-  /** Out of sight (Μεταβλητές shows instead), but still mounted: the chat and a reply go on. */
+  /** Out of sight (Μεταβλητές shows instead, or the column is closed), but still mounted: the chat and a reply go on. */
   hidden?: boolean;
   /** The column's tabs, in place of the «Agent» title, once there are two. */
   tabs?: ReactNode;
+  /** The button that closes the column, at the header's right end. */
+  close?: ReactNode;
 };
 
 export function AgentPanel({
@@ -183,6 +185,7 @@ export function AgentPanel({
   onProposal,
   hidden = false,
   tabs,
+  close,
 }: Props) {
   const user = useUser();
   const { plan, loaded: planLoaded } = usePlanState();
@@ -609,16 +612,19 @@ export function AgentPanel({
       )}
       <div className="side-header flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 font-sans">
         {tabs ?? <h2 className="text-sm font-semibold">Agent</h2>}
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setAskNew(true)}
-            disabled={busy}
-            className="ml-auto text-xs text-muted hover:text-text"
-          >
-            Νέα
-          </button>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setAskNew(true)}
+              disabled={busy}
+              className="text-xs text-muted hover:text-text"
+            >
+              Νέα
+            </button>
+          )}
+          {close}
+        </div>
       </div>
 
       {user === null ? (

@@ -26,3 +26,28 @@ export function SideTabs({ tab, onTab }: { tab: SideTab; onTab: (tab: SideTab) =
     </div>
   );
 }
+
+/**
+ * Opens or closes the column (Agent and Μεταβλητές together): in the column's header
+ * to close it, in the navbar, left of the account, to open it again. Per visit; a run
+ * opens it on Μεταβλητές. `data-side-toggle` lets Ide move focus to the other one.
+ */
+export function SideToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const label = open ? "Κλείσιμο πλαϊνής στήλης" : "Άνοιγμα πλαϊνής στήλης";
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      data-side-toggle
+      aria-label={label}
+      data-tip={label}
+      data-tip-align="right"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-2 hover:text-text"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+        <rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" strokeWidth="2" />
+        <rect x="14" y="7" width="5" height="10" rx="1" fill="currentColor" />
+      </svg>
+    </button>
+  );
+}
