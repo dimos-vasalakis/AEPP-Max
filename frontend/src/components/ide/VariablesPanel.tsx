@@ -22,6 +22,8 @@ type Props = {
   stale: boolean;
   /** The column's tabs, for the header. */
   tabs: ReactNode;
+  /** The button that closes the column, at the header's right end. */
+  close?: ReactNode;
 };
 
 /**
@@ -29,7 +31,7 @@ type Props = {
  * stopped (the end, a ΔΙΑΒΑΣΕ waiting, an error) or, while the πίνακας τιμών
  * shows, at its current step. «Κλήσεις» picks the call when a subprogram runs.
  */
-export function VariablesPanel({ run, step, stale, tabs }: Props) {
+export function VariablesPanel({ run, step, stale, tabs, close }: Props) {
   const frames = useMemo((): FrameView[] => {
     if (run.kind !== "done") return [];
     const { trace, units, frames } = run.result;
@@ -55,6 +57,7 @@ export function VariablesPanel({ run, step, stale, tabs }: Props) {
     <section className="ide-pane flex h-[80dvh] min-h-0 flex-col border-t border-border bg-output lg:h-auto lg:border-t-0 lg:border-l">
       <div className="side-header flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 font-sans">
         {tabs}
+        <div className="ml-auto">{close}</div>
       </div>
       {run.kind !== "done" ? (
         <p className="p-4 text-sm text-muted">{waitingText(run)}</p>

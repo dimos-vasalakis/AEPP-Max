@@ -26,7 +26,7 @@ import { type OutputTab, OutputPanel, type Pace, type RunState } from "./OutputP
 import { MIN_EDITOR, OutputResizer } from "./OutputResizer";
 import { ProgramsDialog } from "./ProgramsDialog";
 import { SaveDialog } from "./SaveDialog";
-import { type SideTab, SideTabs } from "./SideTabs";
+import { type SideTab, SideTabs, SideToggle } from "./SideTabs";
 import { StatusBar } from "./StatusBar";
 import { VariablesPanel } from "./VariablesPanel";
 
@@ -108,6 +108,22 @@ export function Ide() {
   // Before any run (or after Καθαρισμός) there is only the agent.
   const [pickedSide, setSideTab] = useState<SideTab>("agent");
   const sideTab: SideTab = run.kind === "idle" ? "agent" : pickedSide;
+  // The column (Agent, Μεταβλητές) closed by the student: per visit, and a run opens it again.
+  const [sideOpen, setSideOpen] = useState(true);
+  // After the student toggles it, focus goes to the button now in sight (the pressed one is gone).
+  const sideToggled = useRef(false);
+  useEffect(() => {
+    if (!sideToggled.current) return;
+    sideToggled.current = false;
+    const shown = [...document.querySelectorAll<HTMLElement>("[data-side-toggle]")].find(
+      (b) => b.offsetParent !== null,
+    );
+    shown?.focus();
+  }, [sideOpen]);
+  const toggleSide = (open: boolean) => {
+    sideToggled.current = true;
+    setSideOpen(open);
+  };
 
   // Saved programs: which one each editor holds, and the dialogs around them.
   const user = useUser();
@@ -214,6 +230,7 @@ export function Ide() {
       setOutputTab(traced ? "trace" : "screen");
       setTraceStep(0);
       setSideTab("variables");
+      setSideOpen(true);
     } else {
       setRun((last) => (last.kind === "done" ? { ...last, pending: true, failure: undefined } : last));
     }
@@ -333,7 +350,7 @@ export function Ide() {
         if (!agentWriting && !stepping) tidy();
       } else if (isSave) {
         if (!agentWriting) save();
-      } else if (isRun && modEnter && applyProposal.current && sideTab === "agent") {
+      } else if (isRun && modEnter && applyProposal.current && sideOpen && sideTab === "agent") {
         // Only while the proposal is in sight: on Μεταβλητές, Ctrl/Cmd+Enter runs.
         applyProposal.current();
       } else if (!busy && !stepping) void execute([], [], isTrace, undefined, slowMode && !isTrace ? "slow" : undefined);
@@ -384,6 +401,7 @@ export function Ide() {
   // Μεταβλητές follows the table's step while the table shows.
   const tracing = run.kind === "done" && run.traced && outputTab === "trace";
   const sideTabs = run.kind === "idle" ? undefined : <SideTabs tab={sideTab} onTab={setSideTab} />;
+  const closeSide = <SideToggle open onToggle={() => toggleSide(false)} />;
 
   // A run or the agent's edit on its way: the code it belongs to can't be replaced now.
   // Not during a slow run's playback: the run is already back, and it can last minutes.
@@ -582,6 +600,7 @@ export function Ide() {
         tools={
           <AlgorithmsMenu onOpen={openAlgorithm} openDisabled={codeLocked} language={language} />
         }
+        aside={sideOpen ? undefined : <SideToggle open={false} onToggle={() => toggleSide(true)} />}
       >
         {/* Not while a run or the agent's edit is on its way: each belongs to the code it was sent. */}
         <LanguageSwitch
@@ -812,7 +831,11 @@ export function Ide() {
       )}
 
       {/* minmax(0,1fr), not 1fr: long code lines scroll inside the editor instead of widening the page. */}
-      <div className="ide-panes grid flex-1 grid-cols-[minmax(0,1fr)] lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div
+        className={`ide-panes grid flex-1 grid-cols-[minmax(0,1fr)] lg:min-h-0 ${
+          sideOpen ? "lg:grid-cols-[minmax(0,1fr)_380px]" : ""
+        }`}
+      >
         {/* A dragged output height replaces the default rows; min() keeps the editor visible if the window shrinks later. */}
         <div
           ref={column}
@@ -877,11 +900,18 @@ export function Ide() {
           onEdit={updateCode}
           onWriting={setAgentWriting}
           onProposal={setProposal}
-          hidden={sideTab !== "agent"}
+          hidden={!sideOpen || sideTab !== "agent"}
           tabs={sideTabs}
+          close={closeSide}
         />
-        {sideTab === "variables" && (
-          <VariablesPanel run={run} step={tracing ? step : play} stale={stale} tabs={sideTabs} />
+        {sideOpen && sideTab === "variables" && (
+          <VariablesPanel
+            run={run}
+            step={tracing ? step : play}
+            stale={stale}
+            tabs={sideTabs}
+            close={closeSide}
+          />
         )}
       </div>
       {/* Τροποποιημένο: a linked program's unsaved changes, or new code not saved yet. */}
