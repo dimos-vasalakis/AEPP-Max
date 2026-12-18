@@ -8,6 +8,7 @@ rules it must follow are in docs/glossa.md.
 from app.glossa.algorithm_interpreter import execute_algorithms
 from app.glossa.algorithm_parser import parse_algorithms
 from app.glossa.errors import GlossaError
+from app.glossa.flowchart import Flowchart, TooDeep, build
 from app.glossa.interpreter import execute
 from app.glossa.lexer import Language, scan
 from app.glossa.nodes import Algorithm, Program
@@ -17,6 +18,7 @@ from app.glossa.result import MAX_INPUTS, ErrorInfo, RunLimits, RunResult, RunSt
 __all__ = [
     "MAX_INPUTS",
     "ErrorInfo",
+    "Flowchart",
     "GlossaError",
     "Language",
     "RunLimits",
@@ -25,6 +27,7 @@ __all__ = [
     "TraceStep",
     "check",
     "compile_source",
+    "flowchart",
     "run",
 ]
 
@@ -48,6 +51,20 @@ def check(source: str, language: Language = "glossa") -> ErrorInfo | None:
     """The first syntax or static error in the program, without running it."""
     compiled = compile_source(source, language)
     return compiled if isinstance(compiled, ErrorInfo) else None
+
+
+def flowchart(source: str, language: Language = "glossa") -> Flowchart | ErrorInfo:
+    """The Διάγραμμα ροής of a program or algorithm (flowchart.py), or its first error."""
+    compiled = compile_source(source, language)
+    if isinstance(compiled, ErrorInfo):
+        return compiled
+    try:
+        return build(compiled, source, language)
+    except (RecursionError, TooDeep):
+        return ErrorInfo(
+            kind="syntax",
+            message="Το πρόγραμμα έχει υπερβολικά πολλά φωλιασμένα επίπεδα για διάγραμμα ροής.",
+        )
 
 
 def run(

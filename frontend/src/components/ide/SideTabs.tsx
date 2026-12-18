@@ -1,22 +1,34 @@
 "use client";
 
-/** What the column beside the editor shows: the agent, or a run's variables. */
-export type SideTab = "agent" | "variables";
+/** What the column beside the editor shows: the agent, a run's variables, or its flowchart. */
+export type SideTab = "agent" | "variables" | "flowchart";
 
-const LABELS: Record<SideTab, string> = { agent: "Agent", variables: "Μεταβλητές" };
+const LABELS: Record<SideTab, string> = {
+  agent: "Agent",
+  variables: "Μεταβλητές",
+  flowchart: "Διάγραμμα ροής",
+};
 
-/** The column's tabs, in the header of whichever panel shows. */
-export function SideTabs({ tab, onTab }: { tab: SideTab; onTab: (tab: SideTab) => void }) {
+/** The column's tabs, in the header of whichever panel shows: `shown`, in this order. */
+export function SideTabs({
+  tab,
+  shown,
+  onTab,
+}: {
+  tab: SideTab;
+  shown: SideTab[];
+  onTab: (tab: SideTab) => void;
+}) {
   return (
     <div role="tablist" aria-label="Πλαϊνή στήλη" className="flex h-full items-stretch gap-3">
-      {(Object.keys(LABELS) as SideTab[]).map((t) => (
+      {shown.map((t) => (
         <button
           key={t}
           type="button"
           role="tab"
           aria-selected={t === tab}
           onClick={() => onTab(t)}
-          className={`side-tab -mb-px border-b-2 px-0.5 text-sm font-semibold ${
+          className={`side-tab -mb-px whitespace-nowrap border-b-2 px-0.5 text-sm font-semibold ${
             t === tab ? "border-accent text-text" : "border-transparent text-muted hover:text-text"
           }`}
         >
@@ -28,8 +40,8 @@ export function SideTabs({ tab, onTab }: { tab: SideTab; onTab: (tab: SideTab) =
 }
 
 /**
- * Opens or closes the column (Agent and Μεταβλητές together): in the column's header
- * to close it, in the navbar, left of the account, to open it again. Per visit; a run
+ * Opens or closes the column (Agent, Μεταβλητές and Διάγραμμα ροής together): in the
+ * column's header to close it, in the navbar, left of the account, to open it again. Per visit; a run
  * opens it on Μεταβλητές. `data-side-toggle` lets Ide move focus to the other one.
  */
 export function SideToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {

@@ -8,7 +8,7 @@ from sentry_sdk import metrics
 from app import glossa
 from app.core.config import get_settings
 from app.core.interpreter_pool import in_checker, in_interpreter
-from app.schemas.run import CheckRequest, CheckResult, RunRequest
+from app.schemas.run import CheckRequest, CheckResult, FlowchartResult, RunRequest
 
 router = APIRouter(tags=["run"])
 
@@ -77,3 +77,13 @@ async def run_program(body: RunRequest, request: Request) -> glossa.RunResult:
 async def check_program(body: CheckRequest) -> CheckResult:
     """The first syntax/static error, for the editor's live error marking (no AI)."""
     return CheckResult(error=await in_checker(glossa.check, body.code, body.language))
+
+
+@router.post("/flowchart", response_model=FlowchartResult)
+async def flowchart(body: CheckRequest) -> FlowchartResult:
+    """The program's Διάγραμμα ροής, drawn by the IDE once a run ends. Public, like /check:
+    it only parses."""
+    chart = await in_checker(glossa.flowchart, body.code, body.language)
+    if isinstance(chart, glossa.ErrorInfo):
+        return FlowchartResult(flowchart=None, error=chart)
+    return FlowchartResult(flowchart=chart, error=None)

@@ -82,3 +82,30 @@ export type RunResult = {
   /** With autofill on: the values it gave, in order, after the inputs sent. */
   auto_inputs: AutoInput[];
 };
+
+// Mirrors backend/app/glossa/flowchart.py (the /flowchart response). Change both together.
+
+/** What a flowchart block is: a shape, or a block that branches or loops. */
+export type FlowKind = "process" | "io" | "call" | "if" | "chain" | "while" | "until";
+
+/** One diamond of a chain (ΑΛΛΙΩΣ_ΑΝ, ΕΠΙΛΕΞΕ) and what runs on its ΝΑΙ. */
+export type FlowCase = { condition: string; line: number; body: FlowNode[] };
+
+export type FlowNode = {
+  kind: FlowKind;
+  /** process: one line per assignment (they share a rectangle); if/while/until: the condition. */
+  text: string[];
+  /** The source line of each `text` line. */
+  lines: number[];
+  /** if: on ΝΑΙ; while/until: the loop's body. */
+  body: FlowNode[];
+  /** if: on ΟΧΙ (null without ΑΛΛΙΩΣ); chain: the last ΟΧΙ. */
+  otherwise: FlowNode[] | null;
+  /** chain: the diamonds in order. */
+  cases: FlowCase[];
+};
+
+/** One chart: the program (or first algorithm), then each subprogram. */
+export type FlowUnit = { title: string; body: FlowNode[] };
+
+export type Flowchart = { units: FlowUnit[] };

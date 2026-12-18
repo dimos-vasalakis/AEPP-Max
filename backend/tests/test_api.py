@@ -126,6 +126,44 @@ def test_check_valid_program(client: TestClient) -> None:
     assert res.json() == {"error": None}
 
 
+def test_flowchart_of_a_valid_program(client: TestClient) -> None:
+    code = "ΠΡΟΓΡΑΜΜΑ Α\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\nΔΙΑΒΑΣΕ x\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
+    res = client.post("/api/v1/flowchart", json={"code": code})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["error"] is None
+    assert body["flowchart"]["units"][0]["title"] == "ΠΡΟΓΡΑΜΜΑ Α"
+    assert body["flowchart"]["units"][0]["body"][0] == {
+        "kind": "io",
+        "text": ["ΔΙΑΒΑΣΕ x"],
+        "lines": [5],
+        "body": [],
+        "otherwise": None,
+        "cases": [],
+    }
+
+
+def test_flowchart_of_a_program_with_an_error(client: TestClient) -> None:
+    res = client.post("/api/v1/flowchart", json={"code": "ΠΡΟΓΡΑΜΜΑ Α\nΑΡΧΗ\nΓΡΑΨΕ y"})
+    assert res.json()["flowchart"] is None
+    assert res.json()["error"]["kind"] == "syntax"
+
+
+def test_flowchart_as_deep_as_allowed_serializes(client: TestClient) -> None:
+    from app.glossa.flowchart import MAX_NESTING
+
+    depth = MAX_NESTING - 1
+    body = "ΑΝ x > 0 ΤΟΤΕ\n" * depth + "x <- 1\n" + "ΤΕΛΟΣ_ΑΝ\n" * depth
+    code = f"ΠΡΟΓΡΑΜΜΑ Α\nΜΕΤΑΒΛΗΤΕΣ\nΑΚΕΡΑΙΕΣ: x\nΑΡΧΗ\n{body}ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
+    res = client.post("/api/v1/flowchart", json={"code": code})
+    assert res.status_code == 200
+    assert res.json()["error"] is None
+    too_deep = code.replace("ΑΡΧΗ\n", "ΑΡΧΗ\nΑΝ x > 0 ΤΟΤΕ\n").replace(
+        "ΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ", "ΤΕΛΟΣ_ΑΝ\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"
+    )
+    assert client.post("/api/v1/flowchart", json={"code": too_deep}).json()["flowchart"] is None
+
+
 def test_check_reports_first_error_with_position(client: TestClient) -> None:
     res = client.post(
         "/api/v1/check", json={"code": "ΠΡΟΓΡΑΜΜΑ Α\nΑΡΧΗ\n  ΓΡΑΨΕ y\nΤΕΛΟΣ_ΠΡΟΓΡΑΜΜΑΤΟΣ"}
