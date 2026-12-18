@@ -321,6 +321,34 @@
   );
 }
 
+/* Διάγραμμα ροής (FlowchartPanel): the textbook's black-on-white shapes, in each theme's colors. */
+.flowchart .flow-shape {
+  fill: var(--panel-2);
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.flowchart .flow-decision {
+  stroke: var(--accent);
+}
+.flowchart .flow-edge {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.flowchart :is(.flow-arrowhead, .flow-dot) {
+  fill: var(--text);
+}
+.flowchart .flow-text {
+  fill: var(--text);
+}
+.flowchart .flow-label {
+  fill: var(--muted);
+  font-family: var(--ui-font, inherit);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* The column beside the editor: Windows-style tabs, like the output's. */
 /* Only the tabs sit on the bottom edge; the header's other contents stay centered. */
 [data-theme="classic"] .side-header {

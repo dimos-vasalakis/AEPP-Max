@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from app.glossa import MAX_INPUTS, ErrorInfo, Language
+from app.glossa import MAX_INPUTS, ErrorInfo, Flowchart, Language
 
 MAX_SOURCE_CHARS = 50_000
 # One ΔΙΑΒΑΣΕ value; OutputPanel's input box has the same maxLength.
@@ -26,3 +26,8 @@ class CheckRequest(BaseModel):
 
 class CheckResult(BaseModel):
     error: ErrorInfo | None  # the first error; None when the program is valid
+
+
+class FlowchartResult(BaseModel):
+    flowchart: Flowchart | None  # None when the program has an error
+    error: ErrorInfo | None

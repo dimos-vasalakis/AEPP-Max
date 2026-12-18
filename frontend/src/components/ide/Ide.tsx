@@ -22,6 +22,7 @@ import { hasUnsaved, useProgramFiles } from "@/lib/useProgramFiles";
 import { useThemeInfo } from "@/lib/useTheme";
 import { CodeEditor, type EditorActions } from "./CodeEditor";
 import { FileBar } from "./FileBar";
+import { FlowchartPanel } from "./FlowchartPanel";
 import { type OutputTab, OutputPanel, type Pace, type RunState } from "./OutputPanel";
 import { MIN_EDITOR, OutputResizer } from "./OutputResizer";
 import { ProgramsDialog } from "./ProgramsDialog";
@@ -105,10 +106,13 @@ export function Ide() {
   const [outputTab, setOutputTab] = useState<OutputTab>("screen");
   const [traceStep, setTraceStep] = useState(0);
   // The column beside the editor: a run switches it from the agent to Μεταβλητές.
-  // Before any run (or after Καθαρισμός) there is only the agent.
+  // Before any run (or after Καθαρισμός) there is only the agent. Διάγραμμα ροής joins
+  // them once a run has ended normally (not stopped, not still playing back).
   const [pickedSide, setSideTab] = useState<SideTab>("agent");
-  const sideTab: SideTab = run.kind === "idle" ? "agent" : pickedSide;
-  // The column (Agent, Μεταβλητές) closed by the student: per visit, and a run opens it again.
+  const finished = run.kind === "done" && run.result.status === "ok" && !run.stopped && !playing;
+  const sideTab: SideTab =
+    run.kind === "idle" ? "agent" : pickedSide === "flowchart" && !finished ? "variables" : pickedSide;
+  // The column (Agent, Μεταβλητές, Διάγραμμα ροής) closed by the student: per visit, and a run opens it again.
   const [sideOpen, setSideOpen] = useState(true);
   // After the student toggles it, focus goes to the button now in sight (the pressed one is gone).
   const sideToggled = useRef(false);
@@ -400,7 +404,14 @@ export function Ide() {
   }, [run, play]);
   // Μεταβλητές follows the table's step while the table shows.
   const tracing = run.kind === "done" && run.traced && outputTab === "trace";
-  const sideTabs = run.kind === "idle" ? undefined : <SideTabs tab={sideTab} onTab={setSideTab} />;
+  const sideTabs =
+    run.kind === "idle" ? undefined : (
+      <SideTabs
+        tab={sideTab}
+        shown={finished ? ["agent", "variables", "flowchart"] : ["agent", "variables"]}
+        onTab={setSideTab}
+      />
+    );
   const closeSide = <SideToggle open onToggle={() => toggleSide(false)} />;
 
   // A run or the agent's edit on its way: the code it belongs to can't be replaced now.
@@ -904,6 +915,15 @@ export function Ide() {
           tabs={sideTabs}
           close={closeSide}
         />
+        {sideOpen && sideTab === "flowchart" && run.kind === "done" && (
+          <FlowchartPanel
+            code={run.code}
+            language={language}
+            stale={stale}
+            tabs={sideTabs}
+            close={closeSide}
+          />
+        )}
         {sideOpen && sideTab === "variables" && (
           <VariablesPanel
             run={run}

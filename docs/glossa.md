@@ -219,6 +219,20 @@ Not a language rule: an IDE option (the navbar's dice) for testing a program wit
 - Values come from what the code compares the variable with (ΑΝ, loop conditions, ΠΕΡΙΠΤΩΣΗ): those values, their neighbors and the range between them, otherwise small numbers (1–20). So validation loops accept a value and sentinel loops end; a sentinel is never the first value, and a count stays inside the smallest declared array when it is an array index or a ΓΙΑ bound: directly, in a sum or multiple (`ΜΕΧΡΙ Ν - 1`, `Π[i + 1]`, `2 * Ν`), or through copies (`Ν <- πλήθος`; a ΓΙΑ counter counts as a copy of its bounds). Not followed: other operators (`DIV`, `/`), array elements, and arguments passed to a subprogram.
 - After 500 made-up values in one request the run asks the student, as without the option; a typed value goes on with more, up to the 1,000 inputs a run may read.
 
+## Διάγραμμα ροής
+
+Not a language rule: the IDE's Διάγραμμα ροής tab, offered once a run ends normally. `backend/app/glossa/flowchart.py` builds the chart from the checked AST (`POST /flowchart`), and `frontend/src/lib/glossa/flowchart.ts` lays it out. Tests: `backend/tests/test_glossa_flowchart.py`, `flowchart.test.ts`. Its conventions are the textbook's (ch. 2, «Σύμβολα διαγράμματος ροής» and Σχ. 2.1–2.6) and the 2022 exam's model answer (Β2α):
+
+- Ellipse for Αρχή and Τέλος; diamond for a condition, with the textbook's ΝΑΙ/ΟΧΙ on its exits; rectangle for «μία ή περισσότερες πράξεις», so assignments in a row share one (Σχ. 2.6: `i ← 1`, `sum ← 0`); slanted parallelogram for input and output (`ΔΙΑΒΑΣΕ a, b`, `ΓΡΑΨΕ c`; ψευδογλώσσα's own word: Διάβασε, Εμφάνισε, Εκτύπωσε). A ΚΑΛΕΣΕ is a rectangle too: the textbook has no other shape. Assignment and comparisons use ← ≤ ≥ ≠, as the textbook's charts do.
+- ΑΝ: ΝΑΙ to the right. ΟΧΙ goes straight down (Σχ. 2.2), or to the left when there is an ΑΛΛΙΩΣ (Σχ. 2.3). The branches join under the diamond. Nested ΑΝ nest the same way (Σχ. 2.5).
+- ΑΛΛΙΩΣ_ΑΝ and ΕΠΙΛΕΞΕ: a row of diamonds (Σχ. 2.4, the textbook's πολλαπλές επιλογές). ΝΑΙ goes down to that case's block and ΟΧΙ goes on to the next diamond. The last ΟΧΙ leads to ΑΛΛΙΩΣ. A ΠΕΡΙΠΤΩΣΗ is shown as the condition it stands for: `x = 1 Ή (x ≥ 3 ΚΑΙ x ≤ 5)` for `1, 3..5`, `x < 0` for `< 0`.
+- ΟΣΟ: the diamond comes first. ΝΑΙ goes to the body, on the left, and the body goes back to just above the diamond. ΟΧΙ goes on down (Σχ. 2.6).
+- ΜΕΧΡΙΣ_ΟΤΟΥ: the body comes first, then the diamond. ΟΧΙ goes back to the top of the body, and ΝΑΙ goes on (2022 Β2α).
+- ΓΙΑ is drawn as the textbook draws it (Σχ. 2.6, the chart of a Για): `i ← α`, then an ΟΣΟ on `i ≤ β` whose body ends with `i ← i + γ`. A negative step (a number or a constant) compares with `≥`. For a step whose sign isn't known until the program runs, the diamond tests both cases.
+- Each subprogram gets a chart of its own, under the program's.
+- Expressions are printed from the AST with the fewest parentheses that keep their meaning, except where parentheses read more clearly: `ΟΧΙ (a = 5)`, `-(2 ^ 2)` and a `^` inside `^`'s left side (`(2 ^ 3) ^ 2`, which is what `2 ^ 3 ^ 2` means).
+- ΕΠΙΛΕΞΕ with only ΠΕΡΙΠΤΩΣΗ ΑΛΛΙΩΣ is drawn as its block: there is nothing to ask. A chart nests at most 100 blocks (`MAX_NESTING`); deeper, `/flowchart` returns an error instead.
+
 ## Αλγόριθμος (ψευδογλώσσα)
 
 The editor's **Αλγόριθμος** switch runs the textbook's pseudocode (ch. 2.4 "Στοιχεία ψευδογλώσσας", with the examples in ch. 2 and 3) instead of ΓΛΩΣΣΑ. The Διερμηνευτής has had a ψευδογλώσσα mode since 1.5.1 (`.psg` files), but its help doesn't describe it, so the choices below come from the textbook. Code: `algorithm_parser.py`, `algorithm_checker.py`, `algorithm_interpreter.py`; tests: `backend/tests/test_glossa_algorithms.py`. The API takes `language: "pseudocode"`.
