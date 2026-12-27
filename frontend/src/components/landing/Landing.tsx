@@ -4,13 +4,47 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ContactButton } from "@/components/ContactDialog";
 import { DIAMOND_OFFERED } from "@/lib/planLimits";
+import { OPEN_GRAPH, SITE_URL } from "@/lib/site";
 import { type Copy, COPY, type Lang } from "./copy";
 import { Download } from "./Download";
 import { InstallButton } from "./InstallButton";
 
 export function landingMetadata(lang: Lang): Metadata {
   const { title, description } = COPY[lang];
-  return { title, description };
+  const url = pageUrl(lang);
+  return {
+    title,
+    description,
+    alternates: { canonical: url, languages: { el: pageUrl("el"), en: pageUrl("en") } },
+    openGraph: { ...OPEN_GRAPH, url, locale: lang === "el" ? "el_GR" : "en_US" },
+  };
+}
+
+function pageUrl(lang: Lang) {
+  return lang === "el" ? SITE_URL : `${SITE_URL}/en`;
+}
+
+/** What the page says, for machines (schema.org). Only facts the page states too. */
+function StructuredData({ t, lang }: { t: Copy; lang: Lang }) {
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "AEPP Max",
+    url: pageUrl(lang),
+    description: t.description,
+    image: `${SITE_URL}/icon-512.png`,
+    applicationCategory: "EducationalApplication",
+    // The app itself is Greek-only, whatever language this page is in.
+    inLanguage: "el",
+    isAccessibleForFree: true,
+    creator: { "@type": "Person", name: "Dimos Vasalakis" },
+  };
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }}
+    />
+  );
 }
 
 const CTA =
@@ -29,6 +63,7 @@ export function Landing({ lang }: { lang: Lang }) {
   const t = COPY[lang];
   return (
     <div lang={lang} data-theme="dark" className="min-h-dvh bg-bg text-text">
+      <StructuredData t={t} lang={lang} />
       <Header t={t} lang={lang} />
       <main>
         <Hero t={t} lang={lang} />
@@ -462,9 +497,10 @@ function Footer({ t, lang }: { t: Copy; lang: Lang }) {
           <Link href="/editor" className="hover:text-text">
             Editor
           </Link>
-          <ContactButton lang={lang} className="hover:text-text">
+          {/* A link, unlike the header's button: it can be shared, and crawlers can follow it. */}
+          <Link href={lang === "el" ? "/contact" : "/en/contact"} className="hover:text-text">
             {t.nav.contact}
-          </ContactButton>
+          </Link>
           <Link href="/privacy" hrefLang="el" className="hover:text-text">
             {t.footer.privacy}
           </Link>

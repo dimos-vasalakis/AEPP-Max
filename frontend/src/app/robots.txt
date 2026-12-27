@@ -1,5 +1,7 @@
-# The landing page (/, in English at /en), the editor (/editor) and the privacy policy are public pages worth finding.
+# The landing page (/, in English at /en), the editor (/editor), the contact form and the privacy policy are public pages worth finding.
 # /auth/ is the sign-in callback: no content, only redirects.
 User-Agent: *
 Allow: /
 Disallow: /auth/
+
+Sitemap: https://aeppmax.gr/sitemap.xml

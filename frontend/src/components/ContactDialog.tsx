@@ -47,13 +47,64 @@ const FIELD =
   "mt-1 w-full rounded-md border border-border bg-bg px-2.5 text-text outline-none focus:border-accent";
 
 /**
- * The contact form (POST /api/v1/contact), centered on the page (a modal <dialog>).
- * Rendered only while open. A signed-in user's name and email are filled in.
+ * The contact form in a modal <dialog>, centered on the page. Rendered only while open.
+ * /contact shows the same form as a page of its own, with a link to share.
  */
 export function ContactDialog({ lang = "el", onClose }: { lang?: Lang; onClose: () => void }) {
-  const t = TEXT[lang];
   const dialog = useRef<HTMLDialogElement>(null);
+  const sending = useRef(false);
   const titleId = useId();
+
+  // showModal() centers it, traps focus and dims the page (as SettingsDialog does).
+  useEffect(() => {
+    const el = dialog.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      // Not while sending: the answer would have nowhere to show. A second Esc gets past
+      // onCancel (the browser's close watcher), so it opens again until the answer.
+      onCancel={(e) => sending.current && e.preventDefault()}
+      onClose={() => (sending.current ? dialog.current?.showModal() : onClose())}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-border bg-panel p-0 text-sm text-text shadow-2xl backdrop:bg-bg/70 backdrop:backdrop-blur-sm"
+    >
+      <ContactForm
+        lang={lang}
+        heading="h2"
+        titleId={titleId}
+        onSending={(now) => {
+          sending.current = now;
+        }}
+        onClose={() => dialog.current?.close()}
+      />
+    </dialog>
+  );
+}
+
+// One function, not an inline ref: React would call a new one, and move the focus, on every render.
+const focusOnMount = (el: HTMLElement | null) => el?.focus();
+
+/**
+ * The contact form itself (POST /api/v1/contact). A signed-in user's name and email are
+ * filled in. In the dialog, onClose adds the Άκυρο and Κλείσιμο buttons.
+ */
+export function ContactForm({
+  lang,
+  heading: Heading,
+  titleId,
+  onSending,
+  onClose,
+}: {
+  lang: Lang;
+  heading: "h1" | "h2";
+  titleId?: string;
+  onSending?: (now: boolean) => void;
+  onClose?: () => void;
+}) {
+  const t = TEXT[lang];
   const user = useUser();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -62,12 +113,6 @@ export function ContactDialog({ lang = "el", onClose }: { lang?: Lang; onClose: 
   const [website, setWebsite] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string | null>(null);
-
-  // showModal() centers it, traps focus and dims the page (as SettingsDialog does).
-  useEffect(() => {
-    const el = dialog.current;
-    if (el && !el.open) el.showModal();
-  }, []);
 
   // The account's name and email, once known, unless already typed.
   const [filled, setFilled] = useState(false);
@@ -90,11 +135,14 @@ export function ContactDialog({ lang = "el", onClose }: { lang?: Lang; onClose: 
       return;
     }
     setState("sending");
+    onSending?.(true);
     setError(null);
     try {
       await apiFetch<void>("/contact", { method: "POST", body: JSON.stringify(body) });
+      onSending?.(false);
       setState("sent");
     } catch (err) {
+      onSending?.(false);
       setState("idle");
       const status = err instanceof ApiError ? err.status : 0;
       // The other fields are checked above and by maxLength, so a 422 is the email.
@@ -102,113 +150,115 @@ export function ContactDialog({ lang = "el", onClose }: { lang?: Lang; onClose: 
     }
   }
 
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      // Not while sending: the answer would have nowhere to show. A second Esc gets past
-      // onCancel (the browser's close watcher), so it opens again until the answer.
-      onCancel={(e) => state === "sending" && e.preventDefault()}
-      onClose={() => (state === "sending" ? dialog.current?.showModal() : onClose())}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-border bg-panel p-0 text-sm text-text shadow-2xl backdrop:bg-bg/70 backdrop:backdrop-blur-sm"
-    >
-      {state === "sent" ? (
-        <div className="p-5">
-          <h2 id={titleId} className="text-base font-semibold">
-            {t.title}
-          </h2>
-          <p role="status" className="mt-2 leading-relaxed text-ok">
-            ✓ {t.sent}
-          </p>
+  if (state === "sent") {
+    return (
+      <div className="p-5">
+        <Heading id={titleId} className="text-base font-semibold">
+          {t.title}
+        </Heading>
+        {/* As a page there's no Κλείσιμο to take the focus, so the answer does: it's read out. */}
+        <p
+          role="status"
+          tabIndex={-1}
+          ref={onClose ? undefined : focusOnMount}
+          className="mt-2 leading-relaxed text-ok outline-none"
+        >
+          ✓ {t.sent}
+        </p>
+        {onClose && (
           <div className="mt-4 flex justify-end">
             <button
               type="button"
               autoFocus
-              onClick={() => dialog.current?.close()}
+              onClick={onClose}
               className="rounded-md btn-primary bg-accent px-3 py-1.5 font-medium text-on-accent hover:brightness-110"
             >
               {t.close}
             </button>
           </div>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="p-5">
-          <h2 id={titleId} className="text-base font-semibold">
-            {t.title}
-          </h2>
-          <p className="mt-1 leading-relaxed text-muted">{t.intro}</p>
-          <label className="mt-3 block text-xs font-medium text-muted">
-            {t.name}
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              maxLength={100}
-              autoComplete="name"
-              className={`${FIELD} h-9`}
-            />
-          </label>
-          <label className="mt-3 block text-xs font-medium text-muted">
-            {t.email}
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              maxLength={254}
-              autoComplete="email"
-              className={`${FIELD} h-9`}
-            />
-          </label>
-          <label className="mt-3 block text-xs font-medium text-muted">
-            {t.message}
-            <textarea
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              required
-              maxLength={2000}
-              rows={5}
-              className={`${FIELD} resize-y py-2 leading-relaxed`}
-            />
-          </label>
-          <label aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-            Website
-            <input
-              value={website}
-              onChange={(e) => setWebsite(e.target.value)}
-              tabIndex={-1}
-              autoComplete="off"
-            />
-          </label>
-          <p className="mt-2 text-xs text-muted">{t.reply}</p>
-          {error && (
-            <p
-              role="alert"
-              className="mt-3 rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2 text-xs text-danger"
-            >
-              {error}
-            </p>
-          )}
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => dialog.current?.close()}
-              disabled={state === "sending"}
-              className="rounded-md bg-panel-2 px-3 py-1.5 hover:text-text disabled:opacity-50"
-            >
-              {t.cancel}
-            </button>
-            <button
-              type="submit"
-              disabled={state === "sending"}
-              className="rounded-md btn-primary bg-accent px-3 py-1.5 font-medium text-on-accent hover:brightness-110 disabled:opacity-50"
-            >
-              {state === "sending" ? t.sending : t.send}
-            </button>
-          </div>
-        </form>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="p-5">
+      <Heading id={titleId} className="text-base font-semibold">
+        {t.title}
+      </Heading>
+      <p className="mt-1 leading-relaxed text-muted">{t.intro}</p>
+      <label className="mt-3 block text-xs font-medium text-muted">
+        {t.name}
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          maxLength={100}
+          autoComplete="name"
+          className={`${FIELD} h-9`}
+        />
+      </label>
+      <label className="mt-3 block text-xs font-medium text-muted">
+        {t.email}
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+          maxLength={254}
+          autoComplete="email"
+          className={`${FIELD} h-9`}
+        />
+      </label>
+      <label className="mt-3 block text-xs font-medium text-muted">
+        {t.message}
+        <textarea
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          required
+          maxLength={2000}
+          rows={5}
+          className={`${FIELD} resize-y py-2 leading-relaxed`}
+        />
+      </label>
+      <label aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
+        Website
+        <input
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          tabIndex={-1}
+          autoComplete="off"
+        />
+      </label>
+      <p className="mt-2 text-xs text-muted">{t.reply}</p>
+      {error && (
+        <p
+          role="alert"
+          className="mt-3 rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2 text-xs text-danger"
+        >
+          {error}
+        </p>
       )}
-    </dialog>
+      <div className="mt-4 flex justify-end gap-2">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={state === "sending"}
+            className="rounded-md bg-panel-2 px-3 py-1.5 hover:text-text disabled:opacity-50"
+          >
+            {t.cancel}
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={state === "sending"}
+          className="rounded-md btn-primary bg-accent px-3 py-1.5 font-medium text-on-accent hover:brightness-110 disabled:opacity-50"
+        >
+          {state === "sending" ? t.sending : t.send}
+        </button>
+      </div>
+    </form>
   );
 }
 

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { ConsentBanner } from "@/components/ConsentBanner";
 import { APP_LAUNCH_SCRIPT, INSTALL_INIT_SCRIPT } from "@/lib/installScript";
+import { OPEN_GRAPH } from "@/lib/site";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -12,6 +13,8 @@ export const metadata: Metadata = {
   title: "AEPP Max",
   description:
     "Περιβάλλον ανάπτυξης για ΓΛΩΣΣΑ με AI βοηθό, για την Πληροφορική των Πανελλαδικών.",
+  // Each page's own title and description go in its preview too (Next fills them in).
+  openGraph: OPEN_GRAPH,
   // Installed on iOS (app/manifest.ts): the name under the icon, and its own window.
   appleWebApp: { capable: true, title: "AEPP Max", statusBarStyle: "black" },
 };
