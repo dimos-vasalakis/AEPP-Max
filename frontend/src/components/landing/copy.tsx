@@ -4,8 +4,8 @@ import { DIAMOND_AMOUNT, DIAMOND_LIMITS, DIAMOND_OFFERED, DIAMOND_PRICE, FREE_LI
 
 /**
  * The landing page's two languages: Greek at /, English at /en (the header's
- * EN/ΕΛ switch). Only this page has an English version: the editor, the agent and
- * the rest of the app stay Greek-only.
+ * EN/ΕΛ switch). Only this page and the contact page (ContactPage.tsx) have an English
+ * version: the editor, the agent and the rest of the app stay Greek-only.
  */
 export type Lang = "el" | "en";
 

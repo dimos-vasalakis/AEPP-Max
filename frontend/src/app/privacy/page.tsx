@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SITE_URL } from "@/lib/site";
 import { AnalyticsChoice } from "./AnalyticsChoice";
 import { DiamondOnly } from "./DiamondOnly";
 
-export const metadata: Metadata = { title: "Πολιτική απορρήτου · AEPP Max" };
+export const metadata: Metadata = {
+  title: "Πολιτική απορρήτου · AEPP Max",
+  alternates: { canonical: `${SITE_URL}/privacy` },
+};
 
 // Set NEXT_PUBLIC_CONTACT_EMAIL to show a contact address; GDPR asks for one.
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
@@ -151,7 +155,8 @@ export default function PrivacyPage() {
 
         <Section title="Φόρμα επικοινωνίας">
           <p>
-            Αν μας γράψεις από την <b>Επικοινωνία</b> (στην αρχική σελίδα ή στο λογότυπο του
+            Αν μας γράψεις από την <b>Επικοινωνία</b> (στη σελίδα
+            επικοινωνίας, στην αρχική σελίδα ή στο λογότυπο του
             editor), κρατάμε το <b>όνομα</b>, το <b>email</b> και το <b>μήνυμα</b> που έδωσες, και
             πότε στάλθηκε, για να σου απαντήσουμε (άρθρο 6 παρ. 1 β του GDPR). Δεν συνδέονται με
             τον λογαριασμό σου, ακόμα κι αν έχεις, και σβήνονται αυτόματα έναν χρόνο μετά· νωρίτερα,
